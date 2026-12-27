@@ -97,7 +97,7 @@ export function hygiene(some: NodeJS.ReadWriteStream | string[] | undefined, run
 		// FusionIDE deliberately ships Open VSX; what must never appear is Microsoft's
 		// marketplace, which is what the ban actually protects against. These are the same
 		// hosts FORBIDDEN_SUBSTRINGS rejects in build/fusionide/apply-product-overlay.mjs.
-		const gallery = JSON.stringify(product.extensionsGallery ?? '');
+		const gallery = JSON.stringify(product.extensionsGallery ?? '').toLowerCase();
 		const offendingHosts = ['marketplace.visualstudio.com', 'vscode-unpkg.net', 'vscode-cdn.net'].filter(host => gallery.includes(host));
 		if (offendingHosts.length > 0) {
 			console.error(`product.json: 'extensionsGallery' points at ${offendingHosts.join(', ')}`);

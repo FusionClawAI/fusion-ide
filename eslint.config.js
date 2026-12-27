@@ -150,7 +150,7 @@ export default defineConfig(
 	// off for them would let a file through with no header at all.
 	{
 		files: [
-			'build/fusionide/**/*.{js,mjs,ts}',
+			'build/fusionide/**/*.{js,cjs,mjs,ts,mts,cts}',
 			'src/vs/workbench/contrib/fusionide/**/*.ts',
 			'src/vs/**/fusionide*.ts',
 		],

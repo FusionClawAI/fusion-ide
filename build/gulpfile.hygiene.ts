@@ -9,7 +9,11 @@ import fs from 'fs';
 import * as task from './lib/gulp/task.ts';
 import { checkCopilotEnginesVersion, checkNoNewJavaScriptFiles, hygiene } from './hygiene.ts';
 
-const dirName = path.dirname(new URL(import.meta.url).pathname);
+// --- Start FusionIDE ---
+// new URL(import.meta.url).pathname produces a leading slash on Windows (/C:/...),
+// causing path.join(dirName, '..', ...) to fail with ENOENT.
+const dirName = import.meta.dirname;
+// --- End FusionIDE ---
 
 function checkPackageJSON(this: NodeJS.ReadWriteStream, actualPath: string) {
 	const actual = JSON.parse(fs.readFileSync(path.join(dirName, '..', actualPath), 'utf8'));

@@ -15,6 +15,7 @@ build/azure-pipelines/github-check-run.js
 build/builtin/browser-main.js
 build/builtin/main.js
 build/fusionide/apply-product-overlay.mjs
+build/fusionide/generate-watermark.cjs
 build/npm/stubs/sharp/index.js
 build/codex/generate-protocol.mjs
 build/next/devTunnelsWebEntry.js

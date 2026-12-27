@@ -56,7 +56,11 @@ export function spawnTsgo(projectPath: string, config: { taskName: string; noEmi
 	});
 
 	return new Promise<void>((resolve, reject) => {
-		child.on('exit', code => {
+		// --- Start FusionIDE ---
+		// Wait for 'close' rather than 'exit' so piped stdout/stderr flush completely
+		// before summarizing compiler diagnostics.
+		child.on('close', code => {
+		// --- End FusionIDE ---
 			const allOutput = stdoutData + '\n' + stderrData;
 			const lines = allOutput
 				.split(/\r?\n/)
