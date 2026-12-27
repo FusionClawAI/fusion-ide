@@ -7,8 +7,6 @@ env:
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     NODE_OPTIONS: --max-old-space-size=12288
-    CI_CACHE_BUCKET: serverless-fusionclaw-artifacts
-    CI_CACHE_REGION: us-east-1
 phases:
   install:
     commands:
@@ -27,7 +25,6 @@ phases:
           apt-get update -qq
           apt-get install -y --no-install-recommends libxkbfile-dev pkg-config libkrb5-dev libxss1 libsecret-1-dev xvfb
         fi
-        export CI_CACHE_TRUST_LEVEL="${CI_CACHE_TRUST_LEVEL:-trial}"
         export CI_CACHE_BRANCH_SLUG="${CI_CACHE_BRANCH_SLUG:-${CODEBUILD_WEBHOOK_HEAD_REF##*/}}"
         if node scripts/ci/ci-cache.mjs restore-ide-deps --os linux-x64 --flags "ci-validation" --require-hit 1; then
           echo "[ide-ci] restored verified nested node_modules cache"

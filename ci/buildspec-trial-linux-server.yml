@@ -1,9 +1,6 @@
 version: 0.2
 env:
   shell: bash
-  variables:
-    CI_CACHE_BUCKET: serverless-fusionclaw-artifacts
-    CI_CACHE_REGION: us-east-1
 phases:
   build:
     commands:

@@ -39,14 +39,15 @@ export function sanitizeSlug(raw) {
 }
 
 export function resolveCacheConfig(env = process.env) {
-	const bucket = env.CI_CACHE_BUCKET || env.FC_CI_CACHE_BUCKET || DEFAULT_CACHE_BUCKET;
+	const bucket = (env.CI_CACHE_BUCKET || env.FC_CI_CACHE_BUCKET || '').trim();
 	const region = env.CI_CACHE_REGION || DEFAULT_CACHE_REGION;
-	const trustLevel = env.CI_CACHE_TRUST_LEVEL === 'trusted' ? 'trusted' : 'trial';
+	const rawTrust = (env.CI_CACHE_TRUST_LEVEL || '').trim();
+	const trustLevel = rawTrust === 'trusted' ? 'trusted' : rawTrust === 'trial' ? 'trial' : '';
 	const branchSlug = sanitizeSlug(
 		env.CI_CACHE_BRANCH_SLUG || env.FC_CI_BRANCH || env.SOURCE_BRANCH || env.GITHUB_REF_NAME || 'branch',
 	);
-	const disabled = env.CI_CACHE_DISABLE === '1';
-	return { bucket, region, trustLevel, branchSlug, disabled };
+	const disabled = env.CI_CACHE_DISABLE === '1' || !bucket || !trustLevel;
+	return { bucket, region, trustLevel: trustLevel || 'trial', branchSlug, disabled };
 }
 
 export function cachePaths({ trustLevel, branchSlug, kind, repo, osArch, key, ext = 'tar.zst' }) {

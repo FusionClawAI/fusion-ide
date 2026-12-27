@@ -23,7 +23,6 @@ if ! pkg-config --exists krb5 xkbfile libsecret-1 2>/dev/null; then
   apt-get install -y --no-install-recommends pkg-config libkrb5-dev libxkbfile-dev libx11-dev libsecret-1-dev libgbm1 build-essential python3
 fi
 
-export CI_CACHE_TRUST_LEVEL="${CI_CACHE_TRUST_LEVEL:-trial}"
 export CI_CACHE_BRANCH_SLUG="${CI_CACHE_BRANCH_SLUG:-branch}"
 GULP_TASK="${FUSIONIDE_GULP_TASK:-vscode-reh-web-linux-x64-min}"
 TREE_DIR="${FUSIONIDE_TREE_DIR:-vscode-reh-web-linux-x64}"

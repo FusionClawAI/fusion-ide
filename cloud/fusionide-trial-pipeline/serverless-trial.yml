@@ -44,18 +44,23 @@ resources:
                 - Effect: Allow
                   Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
                   Resource:
-                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trial/*
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trial/*/deps/fusion-ide/*
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trial/*/tools/fusion-ide/*
                 - Effect: Allow
                   Action: [s3:GetObject, s3:GetObjectVersion]
                   Resource:
-                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trusted/*
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trusted/deps/fusion-ide/*
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trusted/tools/fusion-ide/*
                 - Effect: Allow
                   Action: [s3:GetBucketLocation, s3:ListBucket]
                   Resource: !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}
                   Condition:
                     StringLike:
                       s3:prefix:
-                        - ci-cache/v1/*
+                        - ci-cache/v1/trial/*/deps/fusion-ide/*
+                        - ci-cache/v1/trial/*/tools/fusion-ide/*
+                        - ci-cache/v1/trusted/deps/fusion-ide/*
+                        - ci-cache/v1/trusted/tools/fusion-ide/*
                 - Effect: Allow
                   Action: [ecr:GetAuthorizationToken]
                   Resource: '*'
