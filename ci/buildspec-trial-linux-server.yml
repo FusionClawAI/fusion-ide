@@ -1,0 +1,13 @@
+version: 0.2
+env:
+  shell: bash
+  variables:
+    CI_CACHE_BUCKET: serverless-fusionclaw-artifacts
+    CI_CACHE_REGION: us-east-1
+phases:
+  build:
+    commands:
+      - bash scripts/ci/build-ide-linux-server.sh
+artifacts:
+  files:
+    - 'fusionide-server-linux-x64.tar.gz'

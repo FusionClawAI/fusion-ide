@@ -24,7 +24,7 @@ import semver from 'semver';
  */
 const args = minimist(process.argv.slice(2), {
 	boolean: ['build', 'coverage', 'help'],
-	string: ['run', 'coveragePath', 'coverageFormats'],
+	string: ['run', 'shard', 'coveragePath', 'coverageFormats'],
 	alias: {
 		h: 'help'
 	},
@@ -36,6 +36,7 @@ const args = minimist(process.argv.slice(2), {
 	description: {
 		build: 'Run from out-build',
 		run: 'Run a single file',
+		shard: 'Run shard i/N (1-based) of discovered test files',
 		coverage: 'Generate a coverage report',
 		coveragePath: 'Path to coverage report to generate',
 		coverageFormats: 'Coverage formats to generate',
@@ -201,7 +202,22 @@ function main() {
 						modules.push(file.replace(/\.js$/, ''));
 					}
 				}
-				loadModules(modules).then(() => cb(null), cb);
+				modules.sort();
+				let selected = modules;
+				const shardSpec = args.shard || process.env.FUSIONIDE_TEST_SHARD;
+				if (shardSpec) {
+					const m = /^(\d+)\/(\d+)$/.exec(String(shardSpec).trim());
+					if (!m) {
+						return cb(new Error(`Invalid --shard value: ${shardSpec} (expected i/N)`));
+					}
+					const shardIdx = Number(m[1]);
+					const shardTotal = Number(m[2]);
+					if (shardTotal < 1 || shardIdx < 1 || shardIdx > shardTotal) {
+						return cb(new Error(`Out-of-range --shard value: ${shardSpec}`));
+					}
+					selected = modules.filter((_, i) => (i % shardTotal) === (shardIdx - 1));
+				}
+				loadModules(selected).then(() => cb(null), cb);
 			});
 		};
 	}

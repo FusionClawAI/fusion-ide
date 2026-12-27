@@ -1,0 +1,13 @@
+version: 0.2
+env:
+  shell: powershell.exe
+  variables:
+    CI_CACHE_BUCKET: serverless-fusionclaw-artifacts
+    CI_CACHE_REGION: us-east-1
+phases:
+  build:
+    commands:
+      - powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/ci/build-ide-windows-server.ps1
+artifacts:
+  files:
+    - 'fusionide-server-windows-x64.tar.gz'

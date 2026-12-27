@@ -40,7 +40,7 @@ const { promisify } = require('node:util');
 */
 const args = minimist(process.argv.slice(2), {
 	boolean: ['build', 'debug', 'sequential', 'help'],
-	string: ['run', 'grep', 'runGlob', 'browser', 'reporter', 'reporter-options', 'tfs'],
+	string: ['run', 'grep', 'runGlob', 'browser', 'reporter', 'reporter-options', 'tfs', 'shard'],
 	default: {
 		build: false,
 		browser: ['chromium', 'firefox', 'webkit'],
@@ -154,6 +154,20 @@ const testModules = (async function () {
 			} else if (!isDefaultModules) {
 				console.warn(`DROPPING ${file} because it cannot be run inside a browser`);
 			}
+		}
+		modules.sort();
+		const shardSpec = args.shard || process.env.FUSIONIDE_TEST_SHARD;
+		if (shardSpec) {
+			const m = /^(\d+)\/(\d+)$/.exec(String(shardSpec).trim());
+			if (!m) {
+				throw new Error(`Invalid --shard value: ${shardSpec} (expected i/N)`);
+			}
+			const shardIdx = Number(m[1]);
+			const shardTotal = Number(m[2]);
+			if (shardTotal < 1 || shardIdx < 1 || shardIdx > shardTotal) {
+				throw new Error(`Out-of-range --shard value: ${shardSpec}`);
+			}
+			return modules.filter((_, i) => (i % shardTotal) === (shardIdx - 1));
 		}
 		return modules;
 	});

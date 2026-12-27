@@ -1,0 +1,165 @@
+# Isolated trial CodeBuild projects for FusionIDE CI & Linux/Windows reh-web server builds (#2430).
+# Touches ZERO live prod pipelines, ZERO updates buckets, and ZERO signing keys.
+# Condition 1 IAM: TrialBuildRole writes ONLY to ci-cache/v1/trial/* and reads trusted/* + ECR builders.
+service: fusionclaw-ide-trial-pipeline
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  region: us-east-1
+  stage: ${opt:stage, 'trial'}
+  deploymentMethod: direct
+  deploymentBucket:
+    name: ${self:custom.artifactBucket}
+
+custom:
+  artifactBucket: serverless-fusionclaw-artifacts
+  connectionArn: arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee
+  repository: ${env:FUSIONIDE_REPO_ID, 'FusionClawAI/fusion-ide'}
+  branch: ${env:FUSIONIDE_TRIAL_BRANCH, 'fc/l27-ci-ide'}
+  branchSlug: ${env:FUSIONIDE_TRIAL_BRANCH_SLUG, 'fc-l27-ci-ide'}
+  fullLinuxImage: ${env:CI_FULL_LINUX_BUILDER_IMAGE, '494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders:full-linux-x64'}
+  fullLinuxDigest: ${env:CI_FULL_LINUX_BUILDER_DIGEST, 'sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d'}
+  windowsImage: ${env:CI_WINDOWS_BUILDER_IMAGE, 'aws/codebuild/windows-base:2022-1.0'}
+
+resources:
+  Resources:
+    TrialIdeBuildRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: { Service: codebuild.amazonaws.com }
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: fusionclaw-ide-trial-build
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/fusionclaw-ide-trial-*
+                - Effect: Allow
+                  Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trial/*
+                - Effect: Allow
+                  Action: [s3:GetObject, s3:GetObjectVersion]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}/ci-cache/v1/trusted/*
+                - Effect: Allow
+                  Action: [s3:GetBucketLocation, s3:ListBucket]
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${self:custom.artifactBucket}
+                  Condition:
+                    StringLike:
+                      s3:prefix:
+                        - ci-cache/v1/*
+                - Effect: Allow
+                  Action: [ecr:GetAuthorizationToken]
+                  Resource: '*'
+                - Effect: Allow
+                  Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                  Resource: !Sub arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/fusionclaw-ci-builders
+                - Effect: Allow
+                  Action:
+                    - codeconnections:GetConnection
+                    - codeconnections:GetConnectionToken
+                    - codeconnections:UseConnection
+                    - codestar-connections:UseConnection
+                  Resource: ${self:custom.connectionArn}
+
+    TrialIdeCiProject:
+      Type: AWS::CodeBuild::Project
+      Properties:
+        Name: "fusionclaw-ide-trial-ci-${self:provider.stage}"
+        ServiceRole: !GetAtt TrialIdeBuildRole.Arn
+        Artifacts: { Type: NO_ARTIFACTS }
+        TimeoutInMinutes: 60
+        Environment:
+          Type: LINUX_CONTAINER
+          ComputeType: BUILD_GENERAL1_LARGE
+          Image: ${self:custom.fullLinuxImage}
+          ImagePullCredentialsType: SERVICE_ROLE
+          EnvironmentVariables:
+            - { Name: CI_CACHE_BUCKET, Value: "${self:custom.artifactBucket}" }
+            - { Name: CI_CACHE_REGION, Value: us-east-1 }
+            - { Name: CI_CACHE_TRUST_LEVEL, Value: trial }
+            - { Name: CI_CACHE_BRANCH_SLUG, Value: "${self:custom.branchSlug}" }
+            - { Name: CI_BUILDER_IMAGE_DIGEST, Value: "${self:custom.fullLinuxDigest}" }
+        Source:
+          Type: GITHUB
+          Location: "https://github.com/${self:custom.repository}.git"
+          GitCloneDepth: 1
+          BuildSpec: ci/buildspec-validation.yml
+          Auth:
+            Type: CODECONNECTIONS
+            Resource: ${self:custom.connectionArn}
+        SourceVersion: ${self:custom.branch}
+
+    TrialIdeLinuxServerProject:
+      Type: AWS::CodeBuild::Project
+      Properties:
+        Name: "fusionclaw-ide-trial-linux-${self:provider.stage}"
+        ServiceRole: !GetAtt TrialIdeBuildRole.Arn
+        Artifacts: { Type: NO_ARTIFACTS }
+        TimeoutInMinutes: 60
+        Environment:
+          Type: LINUX_CONTAINER
+          ComputeType: BUILD_GENERAL1_LARGE
+          Image: ${self:custom.fullLinuxImage}
+          ImagePullCredentialsType: SERVICE_ROLE
+          EnvironmentVariables:
+            - { Name: CI_CACHE_BUCKET, Value: "${self:custom.artifactBucket}" }
+            - { Name: CI_CACHE_REGION, Value: us-east-1 }
+            - { Name: CI_CACHE_TRUST_LEVEL, Value: trial }
+            - { Name: CI_CACHE_BRANCH_SLUG, Value: "${self:custom.branchSlug}" }
+            - { Name: CI_BUILDER_IMAGE_DIGEST, Value: "${self:custom.fullLinuxDigest}" }
+            - { Name: FUSIONIDE_TARGET, Value: linux-x64 }
+            - { Name: FUSIONIDE_GULP_TASK, Value: vscode-reh-web-linux-x64-min }
+            - { Name: FUSIONIDE_TREE_DIR, Value: vscode-reh-web-linux-x64 }
+        Source:
+          Type: GITHUB
+          Location: "https://github.com/${self:custom.repository}.git"
+          GitCloneDepth: 1
+          BuildSpec: ci/buildspec-trial-linux-server.yml
+          Auth:
+            Type: CODECONNECTIONS
+            Resource: ${self:custom.connectionArn}
+        SourceVersion: ${self:custom.branch}
+
+    TrialIdeWindowsServerProject:
+      Type: AWS::CodeBuild::Project
+      Properties:
+        Name: "fusionclaw-ide-trial-win-${self:provider.stage}"
+        ServiceRole: !GetAtt TrialIdeBuildRole.Arn
+        Artifacts: { Type: NO_ARTIFACTS }
+        TimeoutInMinutes: 90
+        Environment:
+          Type: WINDOWS_SERVER_2022_CONTAINER
+          ComputeType: BUILD_GENERAL1_LARGE
+          Image: ${self:custom.windowsImage}
+          EnvironmentVariables:
+            - { Name: CI_CACHE_BUCKET, Value: "${self:custom.artifactBucket}" }
+            - { Name: CI_CACHE_REGION, Value: us-east-1 }
+            - { Name: CI_CACHE_TRUST_LEVEL, Value: trial }
+            - { Name: CI_CACHE_BRANCH_SLUG, Value: "${self:custom.branchSlug}" }
+            - { Name: CI_BUILDER_IMAGE_DIGEST, Value: "${self:custom.windowsImage}" }
+            - { Name: FUSIONIDE_TARGET, Value: windows-x64 }
+            - { Name: FUSIONIDE_GULP_TASK, Value: vscode-reh-web-win32-x64-min }
+            - { Name: FUSIONIDE_TREE_DIR, Value: vscode-reh-web-win32-x64 }
+        Source:
+          Type: GITHUB
+          Location: "https://github.com/${self:custom.repository}.git"
+          GitCloneDepth: 1
+          BuildSpec: ci/buildspec-trial-windows-server.yml
+          Auth:
+            Type: CODECONNECTIONS
+            Resource: ${self:custom.connectionArn}
+        SourceVersion: ${self:custom.branch}
+
+  Outputs:
+    TrialIdeCiProjectName: { Value: !Ref TrialIdeCiProject }
+    TrialIdeLinuxServerProjectName: { Value: !Ref TrialIdeLinuxServerProject }
+    TrialIdeWindowsServerProjectName: { Value: !Ref TrialIdeWindowsServerProject }
