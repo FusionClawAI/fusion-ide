@@ -1,0 +1,10 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  build:
+    commands:
+      - bash scripts/ci/build-ide-linux-server.sh
+artifacts:
+  files:
+    - 'fusionide-server-linux-x64.tar.gz'
