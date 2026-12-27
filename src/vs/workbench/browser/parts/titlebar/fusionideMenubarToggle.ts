@@ -17,6 +17,7 @@ export class FusionideMenubarToggle extends Disposable {
 	private static readonly storageKey = 'fusionide.menubar.expanded';
 	private pinnedExpanded: boolean;
 	private menuVisible: boolean;
+	private suppressExpandOnClick = false;
 	private readonly button: HTMLButtonElement;
 
 	get expanded(): boolean { return this.pinnedExpanded || this.menuVisible; }
@@ -58,7 +59,26 @@ export class FusionideMenubarToggle extends Disposable {
 				onDidChangeExpansion();
 			}
 		}));
+		// A pointer press on the toggle while the menubar is temporarily shown via
+		// Alt/keyboard triggers window mousedown/focusout before click, collapsing
+		// the menubar before CLICK runs. Remember that the user clicked "Hide IDE
+		// Menus" so CLICK does not invert it back into a pinned expansion.
+		this._register(addDisposableListener(this.button, EventType.MOUSE_DOWN, () => {
+			this.suppressExpandOnClick = !this.pinnedExpanded && this.menuVisible;
+		}));
+		this._register(addDisposableListener(this.button, EventType.KEY_DOWN, () => {
+			this.suppressExpandOnClick = false;
+		}));
 		this._register(addDisposableListener(this.button, EventType.CLICK, () => {
+			if (this.suppressExpandOnClick) {
+				this.suppressExpandOnClick = false;
+				this.pinnedExpanded = false;
+				this.menuVisible = false;
+				menubar.setVisibilityOverride('toggle');
+				render();
+				onDidChangeExpansion();
+				return;
+			}
 			this.pinnedExpanded = !this.expanded;
 			this.menuVisible = this.pinnedExpanded;
 			this.storageService.store(FusionideMenubarToggle.storageKey, this.pinnedExpanded, StorageScope.PROFILE, StorageTarget.MACHINE);

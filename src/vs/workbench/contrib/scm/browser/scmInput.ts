@@ -128,9 +128,11 @@ class SCMInputWidgetActionRunner extends ActionRunner {
 
 			// Save last action
 			if (this._runningActions.size === 0) {
+				// --- Start FusionIDE ---
 				const actionId = action.id === SCMInputWidgetCommandId.SetupAction
-					? product.defaultChatAgent?.generateCommitMessageCommand ?? action.id
+					? product.defaultChatAgent?.generateCommitMessageCommand || action.id
 					: action.id;
+				// --- End FusionIDE ---
 				this.storageService.store(SCMInputWidgetStorageKey.LastActionId, actionId, StorageScope.PROFILE, StorageTarget.USER);
 			}
 		}

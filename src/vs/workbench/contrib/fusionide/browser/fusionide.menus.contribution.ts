@@ -27,12 +27,20 @@ import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 
 const FUSIONCLAW_TOOLS_MENU = new MenuId('FusionclawToolsMenu');
 
+/**
+ * Gated on the bridge extension having activated. Without it a failed
+ * activation would leave menubar entries whose clicks throw "command not
+ * found"; with it the entries are simply absent.
+ */
+const FUSIONCLAW_BRIDGE_READY = ContextKeyExpr.has('fusionclaw.bridgeReady');
+
 MenuRegistry.appendMenuItem(MenuId.MenubarFileMenu, {
 	group: '1_new',
 	command: {
 		id: 'fusionclaw.backToStart',
 		title: localize({ key: 'miFusionclawNewProject', comment: ['&& denotes a mnemonic'] }, "New &&Project...")
 	},
+	when: FUSIONCLAW_BRIDGE_READY,
 	order: 5
 });
 
@@ -42,6 +50,7 @@ MenuRegistry.appendMenuItem(MenuId.MenubarFileMenu, {
 		id: 'fusionclaw.signOut',
 		title: localize({ key: 'miFusionclawSignOut', comment: ['&& denotes a mnemonic'] }, "Sign &&Out")
 	},
+	when: FUSIONCLAW_BRIDGE_READY,
 	order: 10
 });
 
@@ -51,6 +60,7 @@ MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
 		id: 'fusionclaw.openConfigurations',
 		title: localize({ key: 'miFusionclawConfigurations', comment: ['&& denotes a mnemonic'] }, "FusionClaw &&Configurations")
 	},
+	when: FUSIONCLAW_BRIDGE_READY,
 	order: 5
 });
 
@@ -60,6 +70,7 @@ MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
 		id: 'fusionclaw.checkForUpdates',
 		title: localize({ key: 'miFusionclawCheckForUpdates', comment: ['&& denotes a mnemonic'] }, "Check for &&Updates...")
 	},
+	when: FUSIONCLAW_BRIDGE_READY,
 	order: 1
 });
 
@@ -68,13 +79,6 @@ MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, {
  * Its entries are the tool surfaces the desktop owns; each command is a single
  * hand-off over the loopback bridge.
  */
-/**
- * Gated on the bridge extension having activated. Without it a failed
- * activation would leave a Tools menu whose every entry throws "command not
- * found"; with it the menu is simply absent.
- */
-const FUSIONCLAW_BRIDGE_READY = ContextKeyExpr.has('fusionclaw.bridgeReady');
-
 MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
 	submenu: FUSIONCLAW_TOOLS_MENU,
 	// An ILocalizedString, not a bare `localize(...)`: `MenubarControl.setupMainMenu`
@@ -98,12 +102,11 @@ MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
  */
 const TOOL_ENTRIES: ReadonlyArray<{ id: string; title: string; group: string; order: number }> = [
 	// Create & automate
-	{ id: 'fusionclaw.tools.loop-engineering', title: localize('miFusionclawLoopEngineering', "Loop Build"), group: '1_create', order: 1 },
-	{ id: 'fusionclaw.tools.download-manager', title: localize('miFusionclawDownloadManager', "Download Manager"), group: '1_create', order: 2 },
-	{ id: 'fusionclaw.tools.ssh-connections', title: localize('miFusionclawSshConnections', "SSH Connections"), group: '1_create', order: 3 },
+	{ id: 'fusionclaw.tools.download-manager', title: localize('miFusionclawDownloadManager', "Download Manager"), group: '1_create', order: 1 },
+	{ id: 'fusionclaw.tools.ssh-connections', title: localize('miFusionclawSshConnections', "SSH Connections"), group: '1_create', order: 2 },
 	// Workspace intelligence
 	{ id: 'fusionclaw.tools.fusion-memory', title: localize('miFusionclawFusionMemory', "FusionMemory"), group: '2_workspace', order: 1 },
-	{ id: 'fusionclaw.tools.account-limits', title: localize('miFusionclawAccountLimits', "Account Limits"), group: '2_workspace', order: 2 },
+	{ id: 'fusionclaw.tools.account-limits', title: localize('miFusionclawAccountLimits', "AI Providers"), group: '2_workspace', order: 2 },
 	{ id: 'fusionclaw.tools.graphify', title: localize('miFusionclawGraphify', "Graphify"), group: '2_workspace', order: 3 },
 	{ id: 'fusionclaw.tools.git-tree', title: localize('miFusionclawGitTree', "FusionGit"), group: '2_workspace', order: 4 },
 	// Observe

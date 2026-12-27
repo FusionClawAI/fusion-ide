@@ -105,7 +105,9 @@ function toDefaultAccountConfig(defaultChatAgent: IDefaultChatAgent): IDefaultAc
 				id: defaultChatAgent.provider.enterprise.id,
 				name: defaultChatAgent.provider.enterprise.name,
 			},
-			enterpriseProviderConfig: `${defaultChatAgent.completionsAdvancedSetting}.authProvider`,
+			// --- Start FusionIDE ---
+			enterpriseProviderConfig: defaultChatAgent.completionsAdvancedSetting ? `${defaultChatAgent.completionsAdvancedSetting}.authProvider` : '',
+			// --- End FusionIDE ---
 			enterpriseProviderUriSetting: defaultChatAgent.providerUriSetting,
 			scopes: defaultChatAgent.providerScopes,
 		},
@@ -1546,7 +1548,10 @@ export class DefaultAccountProvider extends Disposable implements IDefaultAccoun
 	}
 
 	getDefaultAccountAuthenticationProvider(): IDefaultAccountAuthenticationProvider {
-		if (this.configurationService.getValue<string | undefined>(this.defaultAccountConfig.authenticationProvider.enterpriseProviderConfig) === this.defaultAccountConfig.authenticationProvider.enterprise.id) {
+		// --- Start FusionIDE ---
+		if (this.defaultAccountConfig.authenticationProvider.enterpriseProviderConfig
+			&& this.configurationService.getValue<string | undefined>(this.defaultAccountConfig.authenticationProvider.enterpriseProviderConfig) === this.defaultAccountConfig.authenticationProvider.enterprise.id) {
+		// --- End FusionIDE ---
 			return {
 				...this.defaultAccountConfig.authenticationProvider.enterprise,
 				enterprise: true
@@ -1574,6 +1579,11 @@ export class DefaultAccountProvider extends Disposable implements IDefaultAccoun
 	}
 
 	private getEnterpriseUrl(): URL | undefined {
+		// --- Start FusionIDE ---
+		if (!this.defaultAccountConfig.authenticationProvider.enterpriseProviderUriSetting) {
+			return undefined;
+		}
+		// --- End FusionIDE ---
 		const value = this.configurationService.getValue(this.defaultAccountConfig.authenticationProvider.enterpriseProviderUriSetting);
 		if (!isString(value)) {
 			return undefined;
@@ -1587,7 +1597,9 @@ export class DefaultAccountProvider extends Disposable implements IDefaultAccoun
 			throw new Error('No default account provider configured');
 		}
 		const { additionalScopes, ...sessionOptions } = options ?? {};
-		const defaultAccountScopes = this.defaultAccountConfig.authenticationProvider.scopes[0];
+		// --- Start FusionIDE ---
+		const defaultAccountScopes = this.defaultAccountConfig.authenticationProvider.scopes[0] ?? [];
+		// --- End FusionIDE ---
 		const scopes = additionalScopes ? distinct([...defaultAccountScopes, ...additionalScopes]) : defaultAccountScopes;
 		const session = await this.authenticationService.createSession(authProvider.id, scopes, sessionOptions);
 		for (const preferredExtension of this.defaultAccountConfig.preferredExtensions) {

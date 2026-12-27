@@ -723,7 +723,7 @@ export function shouldShowCustomTitleBar(configurationService: IConfigurationSer
 	}
 	// --- Start FusionIDE ---
 	// Keep the disclosure button reachable when the embedded menu is collapsed.
-	if (isWeb && !isAuxiliaryWindow(window) && configurationService.getValue<boolean>(LayoutSettings.FUSIONIDE_RETRACTABLE_MENU_BAR)) {
+	if (isWeb && !isAuxiliaryWindow(window) && configurationService.getValue<boolean>(LayoutSettings.FUSIONIDE_RETRACTABLE_MENU_BAR) === true) {
 		return true;
 	}
 	// --- End FusionIDE ---

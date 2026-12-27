@@ -40,6 +40,8 @@ export const FUSIONCLAW_ACTION_MODE_KEY = 'fusionclaw.chat.actionMode';
 export const FUSIONCLAW_ACTION_MODE_MENU_KEY = 'fusionclaw.chat.actionModeMenu';
 export const FUSIONCLAW_SET_ACTION_MODE_COMMAND = 'fusionclaw.chat.setActionMode';
 
+const OBSERVED_KEYS = new Set([FUSIONCLAW_ACTION_MODE_KEY, FUSIONCLAW_ACTION_MODE_MENU_KEY]);
+
 interface FusionclawActionModeEntry {
 	readonly id: string;
 	readonly label: string;
@@ -104,6 +106,14 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 		const readMenu = (): FusionclawActionModeMenu | undefined =>
 			parseActionModeMenu(contextKeyService.getContextKeyValue(FUSIONCLAW_ACTION_MODE_MENU_KEY));
 
+		const resolveActiveMode = (menu: FusionclawActionModeMenu): string => {
+			const explicit = contextKeyService.getContextKeyValue<unknown>(FUSIONCLAW_ACTION_MODE_KEY);
+			if (typeof explicit === 'string' && menu.modes.some(mode => mode.id === explicit)) {
+				return explicit;
+			}
+			return menu.current;
+		};
+
 		const options: Omit<IActionWidgetDropdownOptions, 'label' | 'labelRenderer'> = {
 			actionProvider: {
 				getActions: (): IActionWidgetDropdownAction[] => {
@@ -111,6 +121,7 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 					if (!menu) {
 						return [];
 					}
+					const active = resolveActiveMode(menu);
 					return menu.modes.map((mode): IActionWidgetDropdownAction => ({
 						id: mode.id,
 						label: mode.label,
@@ -118,7 +129,7 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 						tooltip: mode.hint ?? mode.label,
 						class: undefined,
 						enabled: true,
-						checked: mode.id === menu.current,
+						checked: mode.id === active,
 						run: () => this.select(mode.id),
 					}));
 				}
@@ -132,7 +143,7 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 		// The extension republishes on every turn and on every policy change,
 		// so follow the key rather than polling.
 		this._register(contextKeyService.onDidChangeContext(event => {
-			if (event.affectsSome(new Set([FUSIONCLAW_ACTION_MODE_KEY, FUSIONCLAW_ACTION_MODE_MENU_KEY])) && this.element) {
+			if (event.affectsSome(OBSERVED_KEYS) && this.element) {
 				this.renderLabel(this.element);
 			}
 		}));
@@ -147,7 +158,14 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 
 	private currentLabel(): string {
 		const menu = parseActionModeMenu(this.keys.getContextKeyValue(FUSIONCLAW_ACTION_MODE_MENU_KEY));
-		const current = menu?.modes.find(mode => mode.id === menu.current);
+		if (!menu) {
+			return localize('fusionclawActionMode.fallback', "Behavior");
+		}
+		const explicit = this.keys.getContextKeyValue<unknown>(FUSIONCLAW_ACTION_MODE_KEY);
+		const activeId = typeof explicit === 'string' && menu.modes.some(mode => mode.id === explicit)
+			? explicit
+			: menu.current;
+		const current = menu.modes.find(mode => mode.id === activeId);
 		return current?.label ?? localize('fusionclawActionMode.fallback', "Behavior");
 	}
 
@@ -157,15 +175,22 @@ export class FusionclawActionModePickerActionItem extends ChatInputPickerActionV
 	}
 
 	protected override renderLabel(element: HTMLElement): IDisposable | null {
-		this.setAriaLabelAttributes(element);
+		const wasExpanded = element.getAttribute('aria-expanded') === 'true';
 		const label = this.currentLabel();
+		const collapsed = this.pickerOptions.compact.get();
+		element.classList.toggle('icon-only', collapsed);
 		const labelElements = [...renderLabelWithIcons(`$(${Codicon.listOrdered.id})`)];
 		// Collapse to the icon alone when the toolbar is tight, the way the
 		// model and agent chips beside this one do.
-		if (!this.pickerOptions.compact.get()) {
+		if (!collapsed) {
 			labelElements.push(dom.$('span.chat-input-picker-label', undefined, label));
 		}
 		dom.reset(element, ...labelElements);
+		this.setAriaLabelAttributes(element);
+		if (wasExpanded) {
+			element.setAttribute('aria-expanded', 'true');
+		}
+		element.ariaLabel = `${this.getTooltip()} - ${label}`;
 		return null;
 	}
 }
