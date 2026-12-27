@@ -128,17 +128,24 @@ if (-not (Test-Path "$toolsRoot\signtool\signtool.exe")) {
 }
 $signToolDir = "$toolsRoot\signtool"
 
-if (-not (Test-Path "$toolsRoot\zstd.exe") -and -not (Get-Command zstd -ErrorAction SilentlyContinue)) {
-  try {
-    & choco install -y --no-progress zstandard
-    $z = (Get-Command zstd -ErrorAction SilentlyContinue)
-    if ($z) { Copy-Item -Force -LiteralPath $z.Source -Destination "$toolsRoot\zstd.exe" }
-  } catch {
-    Write-Warning "[ide-win] zstd install skipped; falling back to tar"
+$env:Path = "$nodeHome;$signToolDir;$toolsRoot;C:\ProgramData\chocolatey\bin;$env:Path"
+if (-not (Test-Path "$toolsRoot\zstd.exe")) {
+  $z = (Get-Command zstd -ErrorAction SilentlyContinue)
+  if (-not $z) {
+    try {
+      & choco install -y --no-progress zstandard
+      $z = (Get-Command zstd -ErrorAction SilentlyContinue)
+      if (-not $z -and (Test-Path 'C:\ProgramData\chocolatey\bin\zstd.exe')) { $z = Get-Item 'C:\ProgramData\chocolatey\bin\zstd.exe' }
+    } catch {
+      Write-Warning "[ide-win] zstd install skipped; falling back to uncompressed tar"
+    }
+  }
+  if ($z) {
+    $zSrc = if ($z.PSObject.Properties['Source']) { $z.Source } else { $z.FullName }
+    Copy-Item -Force -LiteralPath $zSrc -Destination "$toolsRoot\zstd.exe"
   }
 }
-
-$env:Path = "$nodeHome;$signToolDir;$toolsRoot;C:\ProgramData\chocolatey\bin;$env:Path"
+Write-Output "[ide-win] zstd=$(if (Get-Command zstd -ErrorAction SilentlyContinue) { (& zstd --version 2>&1 | Select-Object -First 1) } else { 'unavailable' })"
 
 # Save lightweight tools bundle write-once on cold miss
 if (-not $toolsHit -and $env:CI_CACHE_BUCKET) {
@@ -157,9 +164,19 @@ if (-not $toolsHit -and $env:CI_CACHE_BUCKET) {
         $bytes = (Get-Item -LiteralPath $tarFile).Length
         $metaObj = [ordered]@{ schemaVersion = 1; tier = $trust; kind = 'tools'; repo = 'fusion-ide'; platform = 'win-x64'; key = $toolsKey; format = 'tar'; sha256 = $shaHex; bytes = $bytes; createdAt = (Get-Date).ToUniversalTime().ToString('o') }
         [IO.File]::WriteAllText($metaFile, (($metaObj | ConvertTo-Json -Depth 4) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
-        [void](Invoke-AwsQuiet @('s3api', 'put-object', '--bucket', $env:CI_CACHE_BUCKET, '--key', "$writeBase.tar", '--body', $tarFile, '--if-none-match', '*', '--region', $region, '--no-cli-pager'))
-        [void](Invoke-AwsQuiet @('s3api', 'put-object', '--bucket', $env:CI_CACHE_BUCKET, '--key', "$writeBase.meta.json", '--body', $metaFile, '--if-none-match', '*', '--region', $region, '--no-cli-pager'))
-        Write-Output "[ide-win] tools SAVED $writeBase.tar ($([math]::Round($bytes/1MB,1)) MiB)"
+        $rcTar = Invoke-AwsQuiet @('s3api', 'put-object', '--bucket', $env:CI_CACHE_BUCKET, '--key', "$writeBase.tar", '--body', $tarFile, '--if-none-match', '*', '--region', $region, '--no-cli-pager')
+        if ($rcTar -ne 0) {
+          $rcTar = Invoke-AwsQuiet @('s3', 'cp', $tarFile, "s3://$($env:CI_CACHE_BUCKET)/$writeBase.tar", '--only-show-errors', '--region', $region, '--no-cli-pager')
+        }
+        $rcMeta = Invoke-AwsQuiet @('s3api', 'put-object', '--bucket', $env:CI_CACHE_BUCKET, '--key', "$writeBase.meta.json", '--body', $metaFile, '--if-none-match', '*', '--region', $region, '--no-cli-pager')
+        if ($rcMeta -ne 0) {
+          $rcMeta = Invoke-AwsQuiet @('s3', 'cp', $metaFile, "s3://$($env:CI_CACHE_BUCKET)/$writeBase.meta.json", '--only-show-errors', '--region', $region, '--no-cli-pager')
+        }
+        if ($rcTar -eq 0 -and $rcMeta -eq 0) {
+          Write-Output "[ide-win] tools SAVED $writeBase.tar ($([math]::Round($bytes/1MB,1)) MiB)"
+        } else {
+          Write-Warning "[ide-win] tools upload failed (tar=$rcTar meta=$rcMeta)"
+        }
       }
     } finally { Remove-Item -Recurse -Force -LiteralPath $tmpSave -ErrorAction SilentlyContinue }
   }

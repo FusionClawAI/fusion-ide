@@ -9,9 +9,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
+	closeSync,
 	existsSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
+	readSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -60,7 +63,19 @@ export function cachePaths({ trustLevel, branchSlug, kind, repo, osArch, key, ex
 }
 
 export function sha256File(filePath) {
-	return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+	const hash = createHash('sha256');
+	const fd = openSync(filePath, 'r');
+	const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
+	try {
+		while (true) {
+			const n = readSync(fd, buf, 0, buf.length, null);
+			if (n <= 0) break;
+			hash.update(n === buf.length ? buf : buf.subarray(0, n));
+		}
+	} finally {
+		closeSync(fd);
+	}
+	return hash.digest('hex');
 }
 
 function equalSha256(a, b) {
@@ -135,7 +150,7 @@ export async function collectIdeNodeModulesPaths(rootDir) {
 		const rel = dir === '' ? 'node_modules' : `${dir}/node_modules`;
 		if (existsSync(join(rootDir, rel))) paths.push(rel);
 	}
-	for (const extra of ['.build/typings', '.claude']) {
+	for (const extra of ['.build/typings']) {
 		if (existsSync(join(rootDir, extra))) paths.push(extra);
 	}
 	return paths;
@@ -184,44 +199,54 @@ function aws(args, region) {
 function packArchive(rootDir, paths, archivePath, format) {
 	const existing = paths.filter((p) => existsSync(resolve(rootDir, p)));
 	if (existing.length === 0) return false;
+	const t0 = Date.now();
 	if (format === 'zst') {
-		const res = spawnSync('tar', ['--use-compress-program=zstd -T0 -3', '-cf', archivePath, ...existing], {
-			cwd: rootDir,
-			encoding: 'utf8',
-		});
-		if (res.status !== 0) {
-			const tarPath = `${archivePath}.tar`;
-			const t = spawnSync('tar', ['-cf', tarPath, ...existing], { cwd: rootDir, encoding: 'utf8' });
-			if (t.status !== 0) throw new Error(`tar pack failed: ${t.stderr}`);
-			const z = spawnSync('zstd', ['-T0', '-3', '-q', '-f', tarPath, '-o', archivePath], { encoding: 'utf8' });
-			rmSync(tarPath, { force: true });
-			if (z.status !== 0) throw new Error(`zstd compress failed: ${z.stderr}`);
+		if (process.platform !== 'win32') {
+			const res = spawnSync('tar', ['--use-compress-program=zstd -T0 -3', '-cf', archivePath, ...existing], {
+				cwd: rootDir,
+				encoding: 'utf8',
+			});
+			if (res.status === 0) {
+				console.log(`[ci-cache] packed ${existing.length} dirs in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+				return true;
+			}
 		}
+		const tarPath = `${archivePath}.tar`;
+		const t = spawnSync('tar', ['-cf', tarPath, ...existing], { cwd: rootDir, encoding: 'utf8' });
+		if (t.status !== 0) throw new Error(`tar pack failed: ${t.stderr}`);
+		const t1 = Date.now();
+		const z = spawnSync('zstd', ['-T0', '-1', '-q', '-f', tarPath, '-o', archivePath], { encoding: 'utf8' });
+		rmSync(tarPath, { force: true });
+		if (z.status !== 0) throw new Error(`zstd compress failed: ${z.stderr}`);
+		console.log(`[ci-cache] packed ${existing.length} dirs (tar=${((t1 - t0) / 1000).toFixed(1)}s, zstd=${((Date.now() - t1) / 1000).toFixed(1)}s)`);
 		return true;
 	}
 	const tarArgs = format === 'tar' ? ['-cf', archivePath, ...existing] : ['-czf', archivePath, ...existing];
 	const res = spawnSync('tar', tarArgs, { cwd: rootDir, encoding: 'utf8' });
 	if (res.status !== 0) throw new Error(`tar pack failed: ${res.stderr}`);
+	console.log(`[ci-cache] packed ${existing.length} dirs (${format}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 	return true;
 }
 
 function verifyAndUnpackArchive(rootDir, archivePath, format) {
 	if (format === 'zst') {
-		const list = spawnSync('tar', ['--use-compress-program=zstd -d', '-tf', archivePath], {
-			encoding: 'utf8',
-			maxBuffer: 256 * 1024 * 1024,
-		});
-		if (list.status === 0) {
-			const check = validateTarEntryList(list.stdout);
-			if (!check.ok) throw new Error(`Unsafe tar entry rejected: ${check.unsafeEntry}`);
-			const ex = spawnSync('tar', ['--use-compress-program=zstd -d -T0', '-xf', archivePath], {
-				cwd: rootDir,
+		if (process.platform !== 'win32') {
+			const list = spawnSync('tar', ['--use-compress-program=zstd -d', '-tf', archivePath], {
 				encoding: 'utf8',
+				maxBuffer: 256 * 1024 * 1024,
 			});
-			if (ex.status === 0) return;
+			if (list.status === 0) {
+				const check = validateTarEntryList(list.stdout);
+				if (!check.ok) throw new Error(`Unsafe tar entry rejected: ${check.unsafeEntry}`);
+				const ex = spawnSync('tar', ['--use-compress-program=zstd -d -T0', '-xf', archivePath], {
+					cwd: rootDir,
+					encoding: 'utf8',
+				});
+				if (ex.status === 0) return;
+			}
 		}
 		const tarPath = `${archivePath}.tar`;
-		const z = spawnSync('zstd', ['-d', '-q', '-f', archivePath, '-o', tarPath], { encoding: 'utf8' });
+		const z = spawnSync('zstd', ['-d', '-T0', '-q', '-f', archivePath, '-o', tarPath], { encoding: 'utf8' });
 		if (z.status !== 0) throw new Error(`zstd decompress failed: ${z.stderr}`);
 		try {
 			const listTar = spawnSync('tar', ['-tf', tarPath], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
@@ -246,11 +271,11 @@ function verifyAndUnpackArchive(rootDir, archivePath, format) {
 }
 
 function putOnce(bucket, region, s3Key, filePath, contentType) {
-	// For large (>256 MiB) archives, use s3api head-object guard + s3 cp multipart if needed,
-	// or s3api put-object --if-none-match '*' for objects <= 5 GiB.
+	// For large (>256 MiB) archives, use s3api head-object guard + s3 cp multipart,
+	// or s3api put-object --if-none-match '*' for objects <= 500 MiB.
 	const size = statSync(filePath).size;
 	if (size <= 500 * 1024 * 1024) {
-		const shaBase64 = createHash('sha256').update(readFileSync(filePath)).digest('base64');
+		const shaBase64 = Buffer.from(sha256File(filePath), 'hex').toString('base64');
 		const res = aws([
 			's3api', 'put-object',
 			'--bucket', bucket,
@@ -263,9 +288,11 @@ function putOnce(bucket, region, s3Key, filePath, contentType) {
 		], region);
 		if (res.status === 0) return { written: true };
 		if (/PreconditionFailed|412/.test(res.stderr || '')) return { written: false, existed: true };
-		throw new Error(`s3api put-object failed for ${s3Key}: ${(res.stderr || '').trim()}`);
+		if (!/Unknown options/i.test(res.stderr || '')) {
+			throw new Error(`s3api put-object failed for ${s3Key}: ${(res.stderr || '').trim()}`);
+		}
 	}
-	// Large archive (>500 MiB): multipart via s3 cp, gated by immutable .meta.json put-once
+	// Large archive (>500 MiB) or older AWS CLI without --if-none-match: head-object guard + s3 cp
 	const head = aws(['s3api', 'head-object', '--bucket', bucket, '--key', s3Key], region);
 	if (head.status === 0) return { written: false, existed: true };
 	const cp = aws(['s3', 'cp', filePath, `s3://${bucket}/${s3Key}`, '--only-show-errors'], region);
@@ -283,6 +310,7 @@ function tryDownload(bucket, region, s3Key, destPath) {
 function detectFormat(preferred) {
 	if (preferred === 'tar') return { ext: 'tar', format: 'tar' };
 	if (hasZstd()) return { ext: 'tar.zst', format: 'zst' };
+	if (process.platform === 'win32') return { ext: 'tar', format: 'tar' };
 	return { ext: 'tar.gz', format: 'gz' };
 }
 
