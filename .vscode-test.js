@@ -6,6 +6,7 @@
 //@ts-check
 
 import { createRequire } from 'node:module';
+import * as fs from 'node:fs';
 import { fileURLToPath } from 'url';
 import * as path from 'path';
 import * as os from 'os';
@@ -89,11 +90,15 @@ const extensions = [
 		label: 'git-base',
 		mocha: { timeout: 60_000 }
 	},
-	{
+	// --- Start FusionIDE ---
+	// build/npm/dirs.ts skips extensions/copilot install in FusionIDE; only include
+	// its test configuration when its dependencies are actually installed.
+	...(fs.existsSync(path.join(__dirname, 'extensions', 'copilot', 'node_modules')) ? [{
 		label: 'copilot',
 		files: 'extensions/copilot/dist/test-extension.js',
 		mocha: { ui: 'tdd', timeout: 60_000 }
-	}
+	}] : []),
+	// --- End FusionIDE ---
 ];
 
 

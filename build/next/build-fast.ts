@@ -73,6 +73,10 @@ export async function runBuildFast(repoRoot: string, force: boolean): Promise<vo
 		const environment = readEnvironment(repoRoot);
 		const statePath = path.join(stateDir, 'state.json');
 		const saved = await readState(statePath);
+		// --- Start FusionIDE ---
+		// build/npm/dirs.ts intentionally skips extensions/copilot install in FusionIDE.
+		const includeCopilot = await isCopilotInstalled(repoRoot);
+		// --- End FusionIDE ---
 
 		let before: BuildFastSnapshot;
 		let committedPaths: readonly string[];
@@ -82,13 +86,13 @@ export async function runBuildFast(repoRoot: string, force: boolean): Promise<vo
 		} catch (error) {
 			console.warn(`[build-fast] Git discovery failed; running a full build without updating incremental state: ${getErrorMessage(error)}`);
 			await fs.promises.rm(statePath, { force: true });
-			await runAllFull(repoRoot);
+			await runAllFull(repoRoot, includeCopilot);
 			return;
 		}
 
 		const changedPaths = computeChangedPaths(saved.state, before, committedPaths);
 		const outputs = await getOutputStatus(repoRoot);
-		const plan = createBuildPlan(saved, environment, changedPaths, outputs, force);
+		const plan = createBuildPlan(saved, environment, changedPaths, outputs, force, includeCopilot);
 		logPlan(plan);
 
 		const hasBuildWork = plan.client !== 'skip' || plan.extensions !== 'skip' || plan.copilot !== 'skip';
@@ -99,7 +103,7 @@ export async function runBuildFast(repoRoot: string, force: boolean): Promise<vo
 			await fs.promises.rm(statePath, { force: true });
 		}
 
-		const fullBuild = plan.client === 'full' && plan.extensions === 'full' && plan.copilot === 'full';
+		const fullBuild = plan.client === 'full' && plan.extensions === 'full' && (!includeCopilot || plan.copilot === 'full');
 		const prerequisites = createBuildFastPrerequisites(fullBuild, plan.changedPaths);
 		if (prerequisites.tasks.length > 0) {
 			await runCommand(repoRoot, npmCommand(), ['run', 'gulp', ...prerequisites.tasks], 'prerequisites');
@@ -189,26 +193,26 @@ export function selectBuiltSnapshot(before: BuildFastSnapshot, after: BuildFastS
 	return { snapshot: inputsChanged ? before : after, inputsChanged };
 }
 
-export function createBuildPlan(saved: StateReadResult, environment: string, changedPaths: readonly string[], outputs: OutputStatus, force: boolean): BuildFastPlan {
+export function createBuildPlan(saved: StateReadResult, environment: string, changedPaths: readonly string[], outputs: OutputStatus, force: boolean, includeCopilot = true): BuildFastPlan {
 	if (force) {
-		return fullPlan('forced by --force', changedPaths);
+		return fullPlan('forced by --force', changedPaths, includeCopilot);
 	}
 	if (!saved.state) {
-		return fullPlan(saved.reason ?? 'incremental state is unavailable', changedPaths);
+		return fullPlan(saved.reason ?? 'incremental state is unavailable', changedPaths, includeCopilot);
 	}
 	if (saved.state.schema !== STATE_SCHEMA || saved.state.recipe !== BUILD_RECIPE) {
-		return fullPlan('incremental state schema or recipe changed', changedPaths);
+		return fullPlan('incremental state schema or recipe changed', changedPaths, includeCopilot);
 	}
 	if (saved.state.environment !== environment) {
-		return fullPlan('build environment changed', changedPaths);
+		return fullPlan('build environment changed', changedPaths, includeCopilot);
 	}
 	if (changedPaths.some(isGlobalBuildInput)) {
-		return fullPlan('build configuration or dependencies changed', changedPaths);
+		return fullPlan('build configuration or dependencies changed', changedPaths, includeCopilot);
 	}
 
 	let client: LaneMode = outputs.client ? 'skip' : 'full';
 	let extensions: LaneMode = outputs.extensions ? 'skip' : 'full';
-	let copilot: LaneMode = outputs.copilot ? 'skip' : 'full';
+	let copilot: LaneMode = !includeCopilot || outputs.copilot ? 'skip' : 'full';
 
 	for (const filePath of changedPaths) {
 		if (filePath.startsWith('src/')) {
@@ -216,7 +220,9 @@ export function createBuildPlan(saved: StateReadResult, environment: string, cha
 				client = 'incremental';
 			}
 		} else if (filePath.startsWith('extensions/copilot/')) {
-			copilot = 'full';
+			if (includeCopilot) {
+				copilot = 'full';
+			}
 		} else if (filePath.startsWith('extensions/') || filePath.startsWith('.vscode/extensions/')) {
 			extensions = 'full';
 		}
@@ -229,7 +235,7 @@ export function createBuildPlan(saved: StateReadResult, environment: string, cha
 	if (!outputs.extensions) {
 		reasons.push('extension output is missing');
 	}
-	if (!outputs.copilot) {
+	if (includeCopilot && !outputs.copilot) {
 		reasons.push('Copilot output is missing');
 	}
 	if (changedPaths.length > 0) {
@@ -345,9 +351,15 @@ function isGlobalBuildInput(filePath: string): boolean {
 		|| filePath === '.nvmrc';
 }
 
-function fullPlan(reason: string, changedPaths: readonly string[]): BuildFastPlan {
-	return { reason, changedPaths, client: 'full', extensions: 'full', copilot: 'full' };
+function fullPlan(reason: string, changedPaths: readonly string[], includeCopilot = true): BuildFastPlan {
+	return { reason, changedPaths, client: 'full', extensions: 'full', copilot: includeCopilot ? 'full' : 'skip' };
 }
+
+// --- Start FusionIDE ---
+async function isCopilotInstalled(repoRoot: string): Promise<boolean> {
+	return pathExists(path.join(repoRoot, 'extensions', 'copilot', 'node_modules'));
+}
+// --- End FusionIDE ---
 
 async function getOutputStatus(repoRoot: string): Promise<OutputStatus> {
 	const [client, extensions, copilot] = await Promise.all([
@@ -370,7 +382,7 @@ function validateSelectedOutputs(plan: BuildFastPlan, outputs: OutputStatus): vo
 	}
 }
 
-async function runAllFull(repoRoot: string): Promise<void> {
+async function runAllFull(repoRoot: string, includeCopilot = true): Promise<void> {
 	await runCommand(repoRoot, npmCommand(), [
 		'run',
 		'gulp',
@@ -378,11 +390,14 @@ async function runAllFull(repoRoot: string): Promise<void> {
 		'compile-api-proposal-names',
 		'compile-extension-point-names',
 	], 'prerequisites');
-	await waitForTasks([
+	const tasks: Promise<void>[] = [
 		runCommand(repoRoot, process.execPath, [path.join(repoRoot, 'build', 'next', 'index.ts'), 'transpile'], 'client'),
 		runCommand(repoRoot, npmCommand(), EXTENSION_BUILD_ARGS, 'extensions'),
-		runCommand(repoRoot, npmCommand(), COPILOT_BUILD_ARGS, 'copilot'),
-	]);
+	];
+	if (includeCopilot) {
+		tasks.push(runCommand(repoRoot, npmCommand(), COPILOT_BUILD_ARGS, 'copilot'));
+	}
+	await waitForTasks(tasks);
 }
 
 async function runCommand(cwd: string, command: string, args: readonly string[], label: string): Promise<void> {

@@ -371,10 +371,18 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 	const destination = path.join(BUILD_ROOT, destinationFolderName);
 
 	return () => {
+		// --- Start FusionIDE ---
+		// The reh-web pack excludes all *.map files and ships no Microsoft CDN
+		// source maps, so strip sourceMappingURL comments from packaged JS/CSS.
+		const srcSourceMapFilter = util.filter(data => !data.isDirectory() && /\.(js|css)$/.test(data.path));
 		const src = gulp.src(sourceFolderName + '/**', { base: '.' })
 			.pipe(rename(function (path) { path.dirname = path.dirname!.replace(new RegExp('^' + sourceFolderName), 'out'); }))
 			.pipe(util.setExecutableBit(['**/*.sh']))
-			.pipe(filter(['**', '!**/*.{js,css}.map']));
+			.pipe(filter(['**', '!**/*.{js,css}.map']))
+			.pipe(srcSourceMapFilter)
+			.pipe(util.stripSourceMappingURL())
+			.pipe(srcSourceMapFilter.restore);
+		// --- End FusionIDE ---
 
 		const workspaceExtensionPoints = ['debuggers', 'jsonValidation'];
 		const isUIExtension = (manifest: { extensionKind?: string; main?: string; contributes?: Record<string, unknown> }) => {
@@ -706,7 +714,10 @@ function tweakProductForServerWeb(product: typeof import('../product.json')) {
 	const minifyTask = task.define(`minify-vscode-${type}`, task.series(
 		bundleTask,
 		util.rimraf(`out-vscode-${type}-min`),
-		optimize.minifyTask(`out-vscode-${type}`, `https://main.vscode-cdn.net/sourcemaps/${commit}/core`)
+		// --- Start FusionIDE ---
+		// Never emit Microsoft vscode-cdn.net sourceMappingURL references into FusionIDE builds.
+		optimize.minifyTask(`out-vscode-${type}`)
+		// --- End FusionIDE ---
 	));
 	task.task(minifyTask);
 
@@ -751,7 +762,7 @@ function tweakProductForServerWeb(product: typeof import('../product.json')) {
 						!!minified,
 						true,
 						type === 'reh-web' ? 'server-web' : 'server',
-						minified ? `https://main.vscode-cdn.net/sourcemaps/${commit}/core` : undefined
+						undefined
 					)
 				);
 				const typecheckTask = task.define(

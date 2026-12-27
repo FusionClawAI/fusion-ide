@@ -16,6 +16,9 @@ import { pathToFileURL } from 'url';
 import ternaryStream from 'ternary-stream';
 import type { Transform } from 'stream';
 import * as tar from 'tar';
+// --- Start FusionIDE ---
+import { stripSourceMappingURLContent } from '../fusionide/sourceMapUtils.ts';
+// --- End FusionIDE ---
 
 const root = path.dirname(path.dirname(import.meta.dirname));
 
@@ -245,7 +248,9 @@ export function stripSourceMappingURL(): NodeJS.ReadWriteStream {
 	const output = input
 		.pipe(es.mapSync<VinylFile, VinylFile>(f => {
 			const contents = (f.contents as Buffer).toString('utf8');
-			f.contents = Buffer.from(contents.replace(/\n\/\/# sourceMappingURL=(.*)$/gm, ''), 'utf8');
+			// --- Start FusionIDE ---
+			f.contents = Buffer.from(stripSourceMappingURLContent(contents), 'utf8');
+			// --- End FusionIDE ---
 			return f;
 		}));
 

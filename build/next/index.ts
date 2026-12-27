@@ -21,6 +21,9 @@ import { isWebExtension, type IScannedBuiltinExtension } from '../lib/extensions
 import { runBuildFast } from './build-fast.ts';
 import { bundleDevTunnelsWeb } from './devTunnelsWeb.ts';
 import { copyFile, mapWithConcurrency, MAX_CONCURRENT_FILE_OPERATIONS, transpileFile } from './transpile.ts';
+// --- Start FusionIDE ---
+import { normalizeSourceMapRelativePath } from '../fusionide/sourceMapUtils.ts';
+// --- End FusionIDE ---
 
 const globAsync = promisify(glob);
 
@@ -248,7 +251,10 @@ const commonResourcePatterns = [
 
 	// SVGs referenced from CSS (needed for transpile/dev builds where CSS is copied as-is)
 	'vs/workbench/browser/media/code-icon.svg',
-	'vs/workbench/browser/parts/editor/media/letterpress*.svg',
+	// --- Start FusionIDE ---
+	// Empty-editor letterpress SVGs were replaced by FusionClaw watermarks.
+	'vs/workbench/browser/parts/editor/media/fusionclaw-watermark-*.svg',
+	// --- End FusionIDE ---
 	'vs/workbench/contrib/chat/browser/widget/media/chatPet/**/*.{gif,png}',
 	'vs/sessions/contrib/chat/browser/media/*.svg',
 	'vs/sessions/contrib/welcome/browser/media/themePreviews/*.svg'
@@ -932,7 +938,10 @@ ${tslib}`,
 
 				// Rewrite sourceMappingURL to CDN URL if configured
 				if (sourceMapBaseUrl) {
-					const relativePath = path.relative(path.join(REPO_ROOT, outDir), file.path);
+					// --- Start FusionIDE ---
+					// Normalize Windows path separators to POSIX slashes for URL construction.
+					const relativePath = normalizeSourceMapRelativePath(path.relative(path.join(REPO_ROOT, outDir), file.path));
+					// --- End FusionIDE ---
 					content = content.replace(
 						/\/\/# sourceMappingURL=.+$/m,
 						`//# sourceMappingURL=${sourceMapBaseUrl}/${relativePath}.map`

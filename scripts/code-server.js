@@ -7,10 +7,30 @@
 
 const cp = require('child_process');
 const path = require('path');
-const open = require('open');
-const minimist = require('minimist');
+
+// --- Start FusionIDE ---
+// build/npm/dirs.ts deliberately skips extensions/copilot's install, so its
+// dist/ is never built and activating it throws at startup. Match scripts/code.bat
+// and scripts/code.sh by disabling GitHub.copilot-chat by default.
+const DISABLE_COPILOT_EXTENSION = '--disable-extension=GitHub.copilot-chat';
+
+/**
+ * Build the argument vector passed to `out/server-main.js`.
+ * @param {string[]} argv
+ * @returns {string[]}
+ */
+function buildServerArgs(argv) {
+	const filtered = argv.filter(v => v !== '--launch');
+	if (!filtered.some(v => v.toLowerCase() === DISABLE_COPILOT_EXTENSION.toLowerCase())) {
+		filtered.unshift(DISABLE_COPILOT_EXTENSION);
+	}
+	return filtered;
+}
+// --- End FusionIDE ---
 
 async function main() {
+	const open = require('open');
+	const minimist = require('minimist');
 
 	const args = minimist(process.argv.slice(2), {
 		boolean: [
@@ -30,7 +50,7 @@ async function main() {
 
 	process.env['VSCODE_SERVER_PORT'] = '9888';
 
-	const serverArgs = process.argv.slice(2).filter(v => v !== '--launch');
+	const serverArgs = buildServerArgs(process.argv.slice(2));
 	const addr = await startServer(serverArgs);
 	if (args['launch']) {
 		open.default(addr);
@@ -68,4 +88,8 @@ function startServer(programArgs) {
 
 }
 
-main();
+module.exports = { buildServerArgs, DISABLE_COPILOT_EXTENSION };
+
+if (require.main === module) {
+	main();
+}

@@ -138,6 +138,30 @@ suite('build-fast planning', () => {
 		);
 	});
 
+	// --- Start FusionIDE ---
+	test('skips the copilot lane when copilot is not installed', () => {
+		assert.deepStrictEqual([
+			createBuildPlan(savedState(), environment, ['extensions/copilot/src/extension.ts'], { client: true, extensions: true, copilot: false }, false, false),
+			createBuildPlan(savedState(), environment, [], { client: true, extensions: true, copilot: false }, true, false),
+		], [
+			{
+				reason: '1 input path(s) changed',
+				changedPaths: ['extensions/copilot/src/extension.ts'],
+				client: 'skip',
+				extensions: 'skip',
+				copilot: 'skip',
+			},
+			{
+				reason: 'forced by --force',
+				changedPaths: [],
+				client: 'full',
+				extensions: 'full',
+				copilot: 'skip',
+			},
+		]);
+	});
+	// --- End FusionIDE ---
+
 	test('regenerates changed or deleted generated metadata', () => {
 		assert.deepStrictEqual([
 			createBuildFastPrerequisites(false, ['src/vscode-dts/vscode.proposed.example.d.ts']),
