@@ -18,7 +18,7 @@ custom:
   repository: ${env:FUSIONIDE_REPO_ID, 'FusionClawAI/fusion-ide'}
   branch: ${env:FUSIONIDE_TRIAL_BRANCH, 'fc/l27-ci-ide'}
   branchSlug: ${env:FUSIONIDE_TRIAL_BRANCH_SLUG, 'fc-l27-ci-ide'}
-  fullLinuxImage: ${env:CI_FULL_LINUX_BUILDER_IMAGE, '494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders:full-linux-x64'}
+  fullLinuxImage: ${env:CI_FULL_LINUX_BUILDER_IMAGE, '494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d'}
   fullLinuxDigest: ${env:CI_FULL_LINUX_BUILDER_DIGEST, 'sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d'}
   windowsImage: ${env:CI_WINDOWS_BUILDER_IMAGE, 'aws/codebuild/windows-base:2022-1.0'}
 
