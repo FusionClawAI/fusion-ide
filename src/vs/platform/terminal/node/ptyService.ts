@@ -14,7 +14,7 @@ import { ILogService, LogLevel } from '../../log/common/log.js';
 import { RequestStore } from '../common/requestStore.js';
 import { IProcessDataEvent, IProcessReadyEvent, IPtyService, IRawTerminalInstanceLayoutInfo, IReconnectConstants, IShellLaunchConfig, ITerminalInstanceLayoutInfoById, ITerminalLaunchError, ITerminalsLayoutInfo, ITerminalTabLayoutInfoById, TerminalIcon, IProcessProperty, TitleEventSource, ProcessPropertyType, IProcessPropertyMap, IFixedTerminalDimensions, IPersistentTerminalProcessLaunchConfig, ICrossVersionSerializedTerminalState, ISerializedTerminalState, ITerminalProcessOptions, IPtyHostLatencyMeasurement, type IPtyServiceContribution, PosixShellType, ITerminalLaunchResult } from '../common/terminal.js';
 import { TerminalDataBufferer } from '../common/terminalDataBuffering.js';
-import { escapeNonWindowsPath } from '../common/terminalEnvironment.js';
+import { escapeNonWindowsPath, fusionideFilterTerminalEnv } from '../common/terminalEnvironment.js';
 import type { ISerializeOptions, SerializeAddon as XtermSerializeAddon } from '@xterm/addon-serialize';
 import type { Unicode11Addon as XtermUnicode11Addon } from '@xterm/addon-unicode11';
 import { IGetTerminalLayoutInfoArgs, IProcessDetails, ISetTerminalLayoutInfoArgs, ITerminalTabLayoutInfoDto } from '../common/terminalProcess.js';
@@ -334,12 +334,16 @@ export class PtyService extends Disposable implements IPtyService {
 			throw new Error('Attempt to create a process when attach object was provided');
 		}
 		const id = ++this._lastPtyId;
-		const process = new TerminalProcess(shellLaunchConfig, cwd, cols, rows, env, executableEnv, options, this._logService, this._productService);
+		// --- Start FusionIDE ---
+		const filteredEnv = fusionideFilterTerminalEnv(env);
+		const filteredExecutableEnv = fusionideFilterTerminalEnv(executableEnv);
+		const process = new TerminalProcess(shellLaunchConfig, cwd, cols, rows, filteredEnv, filteredExecutableEnv, options, this._logService, this._productService);
 		const processLaunchOptions: IPersistentTerminalProcessLaunchConfig = {
-			env,
-			executableEnv,
+			env: filteredEnv,
+			executableEnv: filteredExecutableEnv,
 			options
 		};
+		// --- End FusionIDE ---
 		const persistentProcess = new PersistentTerminalProcess(id, process, workspaceId, workspaceName, shouldPersist, cols, rows, processLaunchOptions, unicodeVersion, this._reconnectConstants, this._logService, isReviving && isString(shellLaunchConfig.initialText) ? shellLaunchConfig.initialText : undefined, rawReviveBuffer, shellLaunchConfig.icon, shellLaunchConfig.color, shellLaunchConfig.name, shellLaunchConfig.fixedDimensions);
 		process.onProcessExit(event => {
 			for (const contrib of this._contributions) {
@@ -502,7 +506,9 @@ export class PtyService extends Disposable implements IPtyService {
 
 	@traceRpc
 	async getEnvironment(): Promise<IProcessEnvironment> {
-		return { ...process.env };
+		// --- Start FusionIDE ---
+		return fusionideFilterTerminalEnv({ ...process.env });
+		// --- End FusionIDE ---
 	}
 
 	@traceRpc

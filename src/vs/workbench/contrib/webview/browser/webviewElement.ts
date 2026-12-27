@@ -12,7 +12,7 @@ import { promiseWithResolvers, ThrottledDelayer } from '../../../../base/common/
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Lazy } from '../../../../base/common/lazy.js';
-import { Disposable, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { COI } from '../../../../base/common/network.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { listenStream } from '../../../../base/common/stream.js';
@@ -87,8 +87,19 @@ const FUSIONIDE_MICROPHONE_EXTENSIONS: ReadonlySet<string> = new Set([
 	'fusionclaw.fusionide-bridge',
 ]);
 
-function fusionideAllowsMicrophone(extensionId: string | undefined): boolean {
+export function fusionideAllowsMicrophone(extensionId: string | undefined): boolean {
 	return extensionId !== undefined && FUSIONIDE_MICROPHONE_EXTENSIONS.has(extensionId.toLowerCase());
+}
+
+export function fusionideBuildWebviewAllowAttribute(extensionId: string | undefined, firefox: boolean = isFirefox): string {
+	const allowRules = ['cross-origin-isolated', 'autoplay', 'local-network-access'];
+	if (!firefox) {
+		allowRules.push('clipboard-read', 'clipboard-write');
+	}
+	if (fusionideAllowsMicrophone(extensionId)) {
+		allowRules.push('microphone');
+	}
+	return allowRules.join('; ');
 }
 // --- End FusionIDE ---
 
@@ -171,6 +182,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 	protected readonly onDidHtmlChange = this._onDidHtmlChange.event;
 
 	private _messagePort?: MessagePort;
+	private readonly _readyListener = this._register(new MutableDisposable());
 	private readonly _messageHandlers = new Map<string, Set<(data: any, e: MessageEvent) => void>>();
 
 	protected readonly _webviewFindWidget: WebviewFindWidget | undefined;
@@ -180,8 +192,31 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 
 	private _disposed = false;
 
-
-	public extension: WebviewExtensionDescription | undefined;
+	// --- Start FusionIDE ---
+	private _extension: WebviewExtensionDescription | undefined;
+	public get extension(): WebviewExtensionDescription | undefined {
+		return this._extension;
+	}
+	public set extension(value: WebviewExtensionDescription | undefined) {
+		const hadMicrophone = fusionideAllowsMicrophone(this._extension?.id.value);
+		this._extension = value;
+		const hasMicrophone = fusionideAllowsMicrophone(this._extension?.id.value);
+		if (hadMicrophone !== hasMicrophone && this._element) {
+			this._element.setAttribute('allow', fusionideBuildWebviewAllowAttribute(this._extension?.id.value));
+			if (this._element.hasAttribute('src') && !this._disposed && this.window && this._encodedWebviewOrigin) {
+				const pendingMessages = this._state.type === WebviewState.Type.Initializing ? this._state.pendingMessages : [];
+				this._state = new WebviewState.Initializing(pendingMessages);
+				this._element.classList.remove('ready');
+				this._messagePort?.close();
+				this._messagePort = undefined;
+				this._registerMessageHandler(this.window);
+				this._initElement(this._encodedWebviewOrigin, this._extension, this._options, this.window);
+				this.style();
+				this.reload();
+			}
+		}
+	}
+	// --- End FusionIDE ---
 	private readonly _options: WebviewOptions;
 
 	constructor(
@@ -440,20 +475,13 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		element.className = `webview ${options.customClasses || ''}`;
 		element.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-pointer-lock', 'allow-downloads');
 
-		const allowRules = ['cross-origin-isolated', 'autoplay', 'local-network-access'];
-		if (!isFirefox) {
-			allowRules.push('clipboard-read', 'clipboard-write');
-		}
 		// --- Start FusionIDE ---
 		// FusionVoice records inside the chat webview, and an iframe cannot ask
 		// for a device its permissions policy never granted. The grant is scoped
 		// to FusionClaw's own extensions rather than opened for every webview,
 		// and the desktop still arbitrates the OS-level prompt for the session.
-		if (fusionideAllowsMicrophone(this.extension?.id.value)) {
-			allowRules.push('microphone');
-		}
+		element.setAttribute('allow', fusionideBuildWebviewAllowAttribute(this.extension?.id.value));
 		// --- End FusionIDE ---
-		element.setAttribute('allow', allowRules.join('; '));
 
 		element.style.border = 'none';
 		element.style.width = '100%';
@@ -496,6 +524,9 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		const queryString = new URLSearchParams(params).toString();
 
 		this.perfMark('init/set-src');
+		// --- Start FusionIDE ---
+		this.element!.setAttribute('allow', fusionideBuildWebviewAllowAttribute(extension?.id.value));
+		// --- End FusionIDE ---
 		const fileName = 'index.html';
 		this.element!.setAttribute('src', `${this.webviewContentEndpoint(encodedWebviewOrigin)}/${fileName}?${queryString}`);
 	}
@@ -537,7 +568,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 	}
 
 	private _registerMessageHandler(targetWindow: CodeWindow) {
-		const subscription = this._register(addDisposableListener(targetWindow, 'message', (e: MessageEvent) => {
+		this._readyListener.value = addDisposableListener(targetWindow, 'message', (e: MessageEvent) => {
 			if (!this._encodedWebviewOrigin || e?.data?.target !== this.id) {
 				return;
 			}
@@ -572,9 +603,9 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 				}
 				this._state = WebviewState.Ready;
 
-				subscription.dispose();
+				this._readyListener.clear();
 			}
-		}));
+		});
 	}
 
 	private perfMark(name: string) {

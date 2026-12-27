@@ -3,10 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { strictEqual } from 'assert';
+import { deepStrictEqual, strictEqual } from 'assert';
 import { OperatingSystem, OS } from '../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { collapseTildePath, sanitizeCwd, escapeNonWindowsPath } from '../../common/terminalEnvironment.js';
+import { collapseTildePath, sanitizeCwd, escapeNonWindowsPath, fusionideFilterTerminalEnv } from '../../common/terminalEnvironment.js';
 import { PosixShellType, WindowsShellType, GeneralShellType } from '../../common/terminal.js';
 
 suite('terminalEnvironment', () => {
@@ -96,4 +96,32 @@ suite('terminalEnvironment', () => {
 			strictEqual(escapeNonWindowsPath('/foo/bar`whoami`', PosixShellType.Bash), '\'/foo/barwhoami\'');
 		});
 	});
+
+	// --- Start FusionIDE ---
+	suite('fusionideFilterTerminalEnv', () => {
+		test('strips FUSIONCLAW_* control variables case-insensitively without mutating input', () => {
+			const original: { [key: string]: string | undefined } = {
+				PATH: '/usr/bin',
+				HOME: '/home/dev',
+				VSCODE_IPC_HOOK_CLI: '/tmp/ipc.sock',
+				MY_FUSIONCLAW_NOTE: 'keep-non-prefix',
+				FUSIONCLAW_BRIDGE_FILE: '/tmp/bridge.json',
+				fusionclaw_token: 'secret',
+				FusionClaw_Mode: 'embedded',
+			};
+			const filtered = fusionideFilterTerminalEnv(original);
+			deepStrictEqual(filtered, {
+				PATH: '/usr/bin',
+				HOME: '/home/dev',
+				VSCODE_IPC_HOOK_CLI: '/tmp/ipc.sock',
+				MY_FUSIONCLAW_NOTE: 'keep-non-prefix',
+			});
+			strictEqual(original.FUSIONCLAW_BRIDGE_FILE, '/tmp/bridge.json');
+		});
+
+		test('returns undefined when given undefined', () => {
+			strictEqual(fusionideFilterTerminalEnv(undefined), undefined);
+		});
+	});
+	// --- End FusionIDE ---
 });

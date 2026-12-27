@@ -1040,7 +1040,7 @@
 				 * carries its own permissions policy, so granting only on the
 				 * outer element would leave FusionVoice without a microphone.
 				 */
-				if (options.fusionideAllowMicrophone) {
+				if (options.allowScripts && options.fusionideAllowMicrophone) {
 					allowRules.push('microphone;');
 				}
 				/* --- End FusionIDE --- */
