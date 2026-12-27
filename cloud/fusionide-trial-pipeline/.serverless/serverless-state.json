@@ -1,0 +1,716 @@
+{
+  "service": {
+    "service": "fusionclaw-ide-trial-pipeline",
+    "serviceObject": {
+      "name": "fusionclaw-ide-trial-pipeline"
+    },
+    "provider": {
+      "name": "aws",
+      "region": "us-east-1",
+      "stage": "trial",
+      "deploymentMethod": "direct",
+      "deploymentBucket": "serverless-fusionclaw-artifacts",
+      "versionFunctions": true,
+      "deploymentBucketObject": {
+        "name": "serverless-fusionclaw-artifacts"
+      },
+      "compiledCloudFormationTemplate": {
+        "AWSTemplateFormatVersion": "2010-09-09",
+        "Description": "The AWS CloudFormation template for this Serverless application",
+        "Resources": {
+          "TrialIdeBuildRole": {
+            "Type": "AWS::IAM::Role",
+            "Properties": {
+              "AssumeRolePolicyDocument": {
+                "Version": "2012-10-17",
+                "Statement": [
+                  {
+                    "Effect": "Allow",
+                    "Principal": {
+                      "Service": "codebuild.amazonaws.com"
+                    },
+                    "Action": "sts:AssumeRole"
+                  }
+                ]
+              },
+              "Policies": [
+                {
+                  "PolicyName": "fusionclaw-ide-trial-build",
+                  "PolicyDocument": {
+                    "Version": "2012-10-17",
+                    "Statement": [
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "logs:CreateLogGroup",
+                          "logs:CreateLogStream",
+                          "logs:PutLogEvents"
+                        ],
+                        "Resource": {
+                          "Fn::Sub": "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/fusionclaw-ide-trial-*"
+                        }
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "s3:GetObject",
+                          "s3:GetObjectVersion",
+                          "s3:PutObject",
+                          "s3:AbortMultipartUpload",
+                          "s3:ListMultipartUploadParts"
+                        ],
+                        "Resource": [
+                          {
+                            "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trial/*/deps/fusion-ide/*"
+                          },
+                          {
+                            "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trial/*/tools/fusion-ide/*"
+                          }
+                        ]
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "s3:GetObject",
+                          "s3:GetObjectVersion"
+                        ],
+                        "Resource": [
+                          {
+                            "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trusted/deps/fusion-ide/*"
+                          },
+                          {
+                            "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trusted/tools/fusion-ide/*"
+                          }
+                        ]
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "s3:GetBucketLocation",
+                          "s3:ListBucket"
+                        ],
+                        "Resource": {
+                          "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts"
+                        },
+                        "Condition": {
+                          "StringLike": {
+                            "s3:prefix": [
+                              "ci-cache/v1/trial/*/deps/fusion-ide/*",
+                              "ci-cache/v1/trial/*/tools/fusion-ide/*",
+                              "ci-cache/v1/trusted/deps/fusion-ide/*",
+                              "ci-cache/v1/trusted/tools/fusion-ide/*"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "ecr:GetAuthorizationToken"
+                        ],
+                        "Resource": "*"
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "ecr:BatchGetImage",
+                          "ecr:GetDownloadUrlForLayer",
+                          "ecr:BatchCheckLayerAvailability"
+                        ],
+                        "Resource": {
+                          "Fn::Sub": "arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/fusionclaw-ci-builders"
+                        }
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "codeconnections:GetConnection",
+                          "codeconnections:GetConnectionToken",
+                          "codeconnections:UseConnection",
+                          "codestar-connections:UseConnection"
+                        ],
+                        "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "TrialIdeCiProject": {
+            "Type": "AWS::CodeBuild::Project",
+            "Properties": {
+              "Name": "fusionclaw-ide-trial-ci-trial",
+              "ServiceRole": {
+                "Fn::GetAtt": [
+                  "TrialIdeBuildRole",
+                  "Arn"
+                ]
+              },
+              "Artifacts": {
+                "Type": "NO_ARTIFACTS"
+              },
+              "TimeoutInMinutes": 60,
+              "Environment": {
+                "Type": "LINUX_CONTAINER",
+                "ComputeType": "BUILD_GENERAL1_LARGE",
+                "Image": "494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+                "ImagePullCredentialsType": "SERVICE_ROLE",
+                "EnvironmentVariables": [
+                  {
+                    "Name": "CI_CACHE_BUCKET",
+                    "Value": "serverless-fusionclaw-artifacts"
+                  },
+                  {
+                    "Name": "CI_CACHE_REGION",
+                    "Value": "us-east-1"
+                  },
+                  {
+                    "Name": "CI_CACHE_TRUST_LEVEL",
+                    "Value": "trial"
+                  },
+                  {
+                    "Name": "CI_CACHE_BRANCH_SLUG",
+                    "Value": "fc-l27-ci-ide"
+                  },
+                  {
+                    "Name": "CI_BUILDER_IMAGE_DIGEST",
+                    "Value": "sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d"
+                  }
+                ]
+              },
+              "Source": {
+                "Type": "GITHUB",
+                "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+                "GitCloneDepth": 1,
+                "BuildSpec": "ci/buildspec-validation.yml",
+                "Auth": {
+                  "Type": "CODECONNECTIONS",
+                  "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+                }
+              },
+              "SourceVersion": "fc/l27-ci-ide"
+            }
+          },
+          "TrialIdeLinuxServerProject": {
+            "Type": "AWS::CodeBuild::Project",
+            "Properties": {
+              "Name": "fusionclaw-ide-trial-linux-trial",
+              "ServiceRole": {
+                "Fn::GetAtt": [
+                  "TrialIdeBuildRole",
+                  "Arn"
+                ]
+              },
+              "Artifacts": {
+                "Type": "NO_ARTIFACTS"
+              },
+              "TimeoutInMinutes": 60,
+              "Environment": {
+                "Type": "LINUX_CONTAINER",
+                "ComputeType": "BUILD_GENERAL1_LARGE",
+                "Image": "494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+                "ImagePullCredentialsType": "SERVICE_ROLE",
+                "EnvironmentVariables": [
+                  {
+                    "Name": "CI_CACHE_BUCKET",
+                    "Value": "serverless-fusionclaw-artifacts"
+                  },
+                  {
+                    "Name": "CI_CACHE_REGION",
+                    "Value": "us-east-1"
+                  },
+                  {
+                    "Name": "CI_CACHE_TRUST_LEVEL",
+                    "Value": "trial"
+                  },
+                  {
+                    "Name": "CI_CACHE_BRANCH_SLUG",
+                    "Value": "fc-l27-ci-ide"
+                  },
+                  {
+                    "Name": "CI_BUILDER_IMAGE_DIGEST",
+                    "Value": "sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d"
+                  },
+                  {
+                    "Name": "FUSIONIDE_TARGET",
+                    "Value": "linux-x64"
+                  },
+                  {
+                    "Name": "FUSIONIDE_GULP_TASK",
+                    "Value": "vscode-reh-web-linux-x64-min"
+                  },
+                  {
+                    "Name": "FUSIONIDE_TREE_DIR",
+                    "Value": "vscode-reh-web-linux-x64"
+                  }
+                ]
+              },
+              "Source": {
+                "Type": "GITHUB",
+                "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+                "GitCloneDepth": 1,
+                "BuildSpec": "ci/buildspec-trial-linux-server.yml",
+                "Auth": {
+                  "Type": "CODECONNECTIONS",
+                  "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+                }
+              },
+              "SourceVersion": "fc/l27-ci-ide"
+            }
+          },
+          "TrialIdeWindowsServerProject": {
+            "Type": "AWS::CodeBuild::Project",
+            "Properties": {
+              "Name": "fusionclaw-ide-trial-win-trial",
+              "ServiceRole": {
+                "Fn::GetAtt": [
+                  "TrialIdeBuildRole",
+                  "Arn"
+                ]
+              },
+              "Artifacts": {
+                "Type": "NO_ARTIFACTS"
+              },
+              "TimeoutInMinutes": 90,
+              "Environment": {
+                "Type": "WINDOWS_SERVER_2022_CONTAINER",
+                "ComputeType": "BUILD_GENERAL1_LARGE",
+                "Image": "aws/codebuild/windows-base:2022-1.0",
+                "EnvironmentVariables": [
+                  {
+                    "Name": "CI_CACHE_BUCKET",
+                    "Value": "serverless-fusionclaw-artifacts"
+                  },
+                  {
+                    "Name": "CI_CACHE_REGION",
+                    "Value": "us-east-1"
+                  },
+                  {
+                    "Name": "CI_CACHE_TRUST_LEVEL",
+                    "Value": "trial"
+                  },
+                  {
+                    "Name": "CI_CACHE_BRANCH_SLUG",
+                    "Value": "fc-l27-ci-ide"
+                  },
+                  {
+                    "Name": "CI_BUILDER_IMAGE_DIGEST",
+                    "Value": "aws/codebuild/windows-base:2022-1.0"
+                  },
+                  {
+                    "Name": "FUSIONIDE_TARGET",
+                    "Value": "windows-x64"
+                  },
+                  {
+                    "Name": "FUSIONIDE_GULP_TASK",
+                    "Value": "vscode-reh-web-win32-x64-min"
+                  },
+                  {
+                    "Name": "FUSIONIDE_TREE_DIR",
+                    "Value": "vscode-reh-web-win32-x64"
+                  }
+                ]
+              },
+              "Source": {
+                "Type": "GITHUB",
+                "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+                "GitCloneDepth": 1,
+                "BuildSpec": "ci/buildspec-trial-windows-server.yml",
+                "Auth": {
+                  "Type": "CODECONNECTIONS",
+                  "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+                }
+              },
+              "SourceVersion": "fc/l27-ci-ide"
+            }
+          }
+        },
+        "Outputs": {
+          "ServerlessDeploymentBucketName": {
+            "Value": "serverless-fusionclaw-artifacts",
+            "Export": {
+              "Name": "sls-fusionclaw-ide-trial-pipeline-trial-ServerlessDeploymentBucketName"
+            }
+          },
+          "TrialIdeCiProjectName": {
+            "Value": {
+              "Ref": "TrialIdeCiProject"
+            }
+          },
+          "TrialIdeLinuxServerProjectName": {
+            "Value": {
+              "Ref": "TrialIdeLinuxServerProject"
+            }
+          },
+          "TrialIdeWindowsServerProjectName": {
+            "Value": {
+              "Ref": "TrialIdeWindowsServerProject"
+            }
+          }
+        }
+      }
+    },
+    "custom": {
+      "artifactBucket": "serverless-fusionclaw-artifacts",
+      "connectionArn": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee",
+      "repository": "FusionClawAI/fusion-ide",
+      "branch": "fc/l27-ci-ide",
+      "branchSlug": "fc-l27-ci-ide",
+      "fullLinuxImage": "494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+      "fullLinuxDigest": "sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+      "windowsImage": "aws/codebuild/windows-base:2022-1.0"
+    },
+    "pluginsData": {},
+    "functions": {},
+    "resources": {
+      "Resources": {
+        "TrialIdeBuildRole": {
+          "Type": "AWS::IAM::Role",
+          "Properties": {
+            "AssumeRolePolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Service": "codebuild.amazonaws.com"
+                  },
+                  "Action": "sts:AssumeRole"
+                }
+              ]
+            },
+            "Policies": [
+              {
+                "PolicyName": "fusionclaw-ide-trial-build",
+                "PolicyDocument": {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "logs:CreateLogGroup",
+                        "logs:CreateLogStream",
+                        "logs:PutLogEvents"
+                      ],
+                      "Resource": {
+                        "Fn::Sub": "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/fusionclaw-ide-trial-*"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "s3:GetObject",
+                        "s3:GetObjectVersion",
+                        "s3:PutObject",
+                        "s3:AbortMultipartUpload",
+                        "s3:ListMultipartUploadParts"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trial/*/deps/fusion-ide/*"
+                        },
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trial/*/tools/fusion-ide/*"
+                        }
+                      ]
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "s3:GetObject",
+                        "s3:GetObjectVersion"
+                      ],
+                      "Resource": [
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trusted/deps/fusion-ide/*"
+                        },
+                        {
+                          "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts/ci-cache/v1/trusted/tools/fusion-ide/*"
+                        }
+                      ]
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "s3:GetBucketLocation",
+                        "s3:ListBucket"
+                      ],
+                      "Resource": {
+                        "Fn::Sub": "arn:${AWS::Partition}:s3:::serverless-fusionclaw-artifacts"
+                      },
+                      "Condition": {
+                        "StringLike": {
+                          "s3:prefix": [
+                            "ci-cache/v1/trial/*/deps/fusion-ide/*",
+                            "ci-cache/v1/trial/*/tools/fusion-ide/*",
+                            "ci-cache/v1/trusted/deps/fusion-ide/*",
+                            "ci-cache/v1/trusted/tools/fusion-ide/*"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "ecr:GetAuthorizationToken"
+                      ],
+                      "Resource": "*"
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "ecr:BatchGetImage",
+                        "ecr:GetDownloadUrlForLayer",
+                        "ecr:BatchCheckLayerAvailability"
+                      ],
+                      "Resource": {
+                        "Fn::Sub": "arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/fusionclaw-ci-builders"
+                      }
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "codeconnections:GetConnection",
+                        "codeconnections:GetConnectionToken",
+                        "codeconnections:UseConnection",
+                        "codestar-connections:UseConnection"
+                      ],
+                      "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "TrialIdeCiProject": {
+          "Type": "AWS::CodeBuild::Project",
+          "Properties": {
+            "Name": "fusionclaw-ide-trial-ci-trial",
+            "ServiceRole": {
+              "Fn::GetAtt": [
+                "TrialIdeBuildRole",
+                "Arn"
+              ]
+            },
+            "Artifacts": {
+              "Type": "NO_ARTIFACTS"
+            },
+            "TimeoutInMinutes": 60,
+            "Environment": {
+              "Type": "LINUX_CONTAINER",
+              "ComputeType": "BUILD_GENERAL1_LARGE",
+              "Image": "494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+              "ImagePullCredentialsType": "SERVICE_ROLE",
+              "EnvironmentVariables": [
+                {
+                  "Name": "CI_CACHE_BUCKET",
+                  "Value": "serverless-fusionclaw-artifacts"
+                },
+                {
+                  "Name": "CI_CACHE_REGION",
+                  "Value": "us-east-1"
+                },
+                {
+                  "Name": "CI_CACHE_TRUST_LEVEL",
+                  "Value": "trial"
+                },
+                {
+                  "Name": "CI_CACHE_BRANCH_SLUG",
+                  "Value": "fc-l27-ci-ide"
+                },
+                {
+                  "Name": "CI_BUILDER_IMAGE_DIGEST",
+                  "Value": "sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d"
+                }
+              ]
+            },
+            "Source": {
+              "Type": "GITHUB",
+              "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+              "GitCloneDepth": 1,
+              "BuildSpec": "ci/buildspec-validation.yml",
+              "Auth": {
+                "Type": "CODECONNECTIONS",
+                "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+              }
+            },
+            "SourceVersion": "fc/l27-ci-ide"
+          }
+        },
+        "TrialIdeLinuxServerProject": {
+          "Type": "AWS::CodeBuild::Project",
+          "Properties": {
+            "Name": "fusionclaw-ide-trial-linux-trial",
+            "ServiceRole": {
+              "Fn::GetAtt": [
+                "TrialIdeBuildRole",
+                "Arn"
+              ]
+            },
+            "Artifacts": {
+              "Type": "NO_ARTIFACTS"
+            },
+            "TimeoutInMinutes": 60,
+            "Environment": {
+              "Type": "LINUX_CONTAINER",
+              "ComputeType": "BUILD_GENERAL1_LARGE",
+              "Image": "494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d",
+              "ImagePullCredentialsType": "SERVICE_ROLE",
+              "EnvironmentVariables": [
+                {
+                  "Name": "CI_CACHE_BUCKET",
+                  "Value": "serverless-fusionclaw-artifacts"
+                },
+                {
+                  "Name": "CI_CACHE_REGION",
+                  "Value": "us-east-1"
+                },
+                {
+                  "Name": "CI_CACHE_TRUST_LEVEL",
+                  "Value": "trial"
+                },
+                {
+                  "Name": "CI_CACHE_BRANCH_SLUG",
+                  "Value": "fc-l27-ci-ide"
+                },
+                {
+                  "Name": "CI_BUILDER_IMAGE_DIGEST",
+                  "Value": "sha256:a946d07726e58b9659fb7ae4617ea945a86a6bad498c0e7d4cf697b86577797d"
+                },
+                {
+                  "Name": "FUSIONIDE_TARGET",
+                  "Value": "linux-x64"
+                },
+                {
+                  "Name": "FUSIONIDE_GULP_TASK",
+                  "Value": "vscode-reh-web-linux-x64-min"
+                },
+                {
+                  "Name": "FUSIONIDE_TREE_DIR",
+                  "Value": "vscode-reh-web-linux-x64"
+                }
+              ]
+            },
+            "Source": {
+              "Type": "GITHUB",
+              "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+              "GitCloneDepth": 1,
+              "BuildSpec": "ci/buildspec-trial-linux-server.yml",
+              "Auth": {
+                "Type": "CODECONNECTIONS",
+                "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+              }
+            },
+            "SourceVersion": "fc/l27-ci-ide"
+          }
+        },
+        "TrialIdeWindowsServerProject": {
+          "Type": "AWS::CodeBuild::Project",
+          "Properties": {
+            "Name": "fusionclaw-ide-trial-win-trial",
+            "ServiceRole": {
+              "Fn::GetAtt": [
+                "TrialIdeBuildRole",
+                "Arn"
+              ]
+            },
+            "Artifacts": {
+              "Type": "NO_ARTIFACTS"
+            },
+            "TimeoutInMinutes": 90,
+            "Environment": {
+              "Type": "WINDOWS_SERVER_2022_CONTAINER",
+              "ComputeType": "BUILD_GENERAL1_LARGE",
+              "Image": "aws/codebuild/windows-base:2022-1.0",
+              "EnvironmentVariables": [
+                {
+                  "Name": "CI_CACHE_BUCKET",
+                  "Value": "serverless-fusionclaw-artifacts"
+                },
+                {
+                  "Name": "CI_CACHE_REGION",
+                  "Value": "us-east-1"
+                },
+                {
+                  "Name": "CI_CACHE_TRUST_LEVEL",
+                  "Value": "trial"
+                },
+                {
+                  "Name": "CI_CACHE_BRANCH_SLUG",
+                  "Value": "fc-l27-ci-ide"
+                },
+                {
+                  "Name": "CI_BUILDER_IMAGE_DIGEST",
+                  "Value": "aws/codebuild/windows-base:2022-1.0"
+                },
+                {
+                  "Name": "FUSIONIDE_TARGET",
+                  "Value": "windows-x64"
+                },
+                {
+                  "Name": "FUSIONIDE_GULP_TASK",
+                  "Value": "vscode-reh-web-win32-x64-min"
+                },
+                {
+                  "Name": "FUSIONIDE_TREE_DIR",
+                  "Value": "vscode-reh-web-win32-x64"
+                }
+              ]
+            },
+            "Source": {
+              "Type": "GITHUB",
+              "Location": "https://github.com/FusionClawAI/fusion-ide.git",
+              "GitCloneDepth": 1,
+              "BuildSpec": "ci/buildspec-trial-windows-server.yml",
+              "Auth": {
+                "Type": "CODECONNECTIONS",
+                "Resource": "arn:aws:codeconnections:us-east-1:494378025116:connection/f2401ad5-a334-452a-ab48-6b77bff5bfee"
+              }
+            },
+            "SourceVersion": "fc/l27-ci-ide"
+          }
+        }
+      },
+      "Outputs": {
+        "TrialIdeCiProjectName": {
+          "Value": {
+            "Ref": "TrialIdeCiProject"
+          }
+        },
+        "TrialIdeLinuxServerProjectName": {
+          "Value": {
+            "Ref": "TrialIdeLinuxServerProject"
+          }
+        },
+        "TrialIdeWindowsServerProjectName": {
+          "Value": {
+            "Ref": "TrialIdeWindowsServerProject"
+          }
+        }
+      }
+    },
+    "configValidationMode": "warn",
+    "serviceFilename": "serverless-trial.yml",
+    "initialServerlessConfig": {
+      "service": "fusionclaw-ide-trial-pipeline",
+      "frameworkVersion": "3",
+      "provider": {
+        "$ref": "$[\"service\"][\"provider\"]"
+      },
+      "custom": {
+        "$ref": "$[\"service\"][\"custom\"]"
+      },
+      "resources": {
+        "$ref": "$[\"service\"][\"resources\"]"
+      }
+    },
+    "layers": {},
+    "isDashboardMonitoringPreconfigured": false
+  },
+  "package": {
+    "artifactDirectoryName": "serverless/fusionclaw-ide-trial-pipeline/trial/1798384245360-2026-12-27T15:10:45.360Z",
+    "artifact": ""
+  }
+}

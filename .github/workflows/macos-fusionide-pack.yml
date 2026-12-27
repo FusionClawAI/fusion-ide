@@ -53,32 +53,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Cache nested FusionIDE node_modules
-        id: ide-deps-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            node_modules
-            build/node_modules
-            remote/node_modules
-            remote/web/node_modules
-            extensions/node_modules
-            extensions/*/node_modules
-            extensions/*/*/node_modules
-          key: fusionide-darwin-arm64-deps-v1-${{ hashFiles('.nvmrc', 'package-lock.json', 'build/package-lock.json', 'remote/package-lock.json', 'remote/.npmrc', 'extensions/**/package-lock.json') }}
       - name: Build native reh-web server
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "${{ steps.ide-deps-cache.outputs.cache-hit }}" != "true" ]; then
-            npm ci --prefix build
-            node build/npm/preinstall.ts
-            npm ci
-          else
-            echo "[macos] restored cached nested node_modules"
-          fi
+          npm ci --prefix build
+          node build/npm/preinstall.ts
+          npm ci
           node build/fusionide/apply-product-overlay.mjs
           node build/fusionide/apply-product-overlay.mjs --check
           npm run gulp -- vscode-reh-web-darwin-arm64-min

@@ -42,7 +42,7 @@ export function resolveCacheConfig(env = process.env) {
 	const bucket = (env.CI_CACHE_BUCKET || env.FC_CI_CACHE_BUCKET || '').trim();
 	const region = env.CI_CACHE_REGION || DEFAULT_CACHE_REGION;
 	const rawTrust = (env.CI_CACHE_TRUST_LEVEL || '').trim();
-	const trustLevel = rawTrust === 'trusted' ? 'trusted' : rawTrust === 'trial' ? 'trial' : '';
+	const trustLevel = rawTrust === 'trusted' ? 'trusted' : rawTrust === 'main' ? 'main' : rawTrust === 'trial' ? 'trial' : '';
 	const branchSlug = sanitizeSlug(
 		env.CI_CACHE_BRANCH_SLUG || env.FC_CI_BRANCH || env.SOURCE_BRANCH || env.GITHUB_REF_NAME || 'branch',
 	);
@@ -56,11 +56,15 @@ export function cachePaths({ trustLevel, branchSlug, kind, repo, osArch, key, ex
 	if (!/^[a-z0-9._-]+$/i.test(osArch)) throw new Error(`Invalid cache os-arch: ${osArch}`);
 	if (!/^[a-f0-9]{16,64}$/i.test(key)) throw new Error(`Invalid cache key: ${key}`);
 	const trustedBase = `${CACHE_PREFIX_ROOT}/trusted/${kind}/${repo}/${osArch}/${key}`;
+	const mainBase = `${CACHE_PREFIX_ROOT}/main/${kind}/${repo}/${osArch}/${key}`;
 	const trialBase = `${CACHE_PREFIX_ROOT}/trial/${sanitizeSlug(branchSlug)}/${kind}/${repo}/${osArch}/${key}`;
 	if (trustLevel === 'trusted') {
 		return { readBases: [trustedBase], writeBase: trustedBase, ext };
 	}
-	return { readBases: [trialBase, trustedBase], writeBase: trialBase, ext };
+	if (trustLevel === 'main') {
+		return { readBases: [mainBase, trustedBase], writeBase: mainBase, ext };
+	}
+	return { readBases: [trialBase, mainBase, trustedBase], writeBase: trialBase, ext };
 }
 
 export function sha256File(filePath) {
@@ -86,13 +90,56 @@ function equalSha256(a, b) {
 	return timingSafeEqual(Buffer.from(a.toLowerCase(), 'hex'), Buffer.from(b.toLowerCase(), 'hex'));
 }
 
-export function validateTarEntryList(listing) {
+function parseVerboseTarLine(line) {
+	const m = line.match(/^([\-dlhcbpsDL])[\-rwxstST]{9}[+@.]?\s+/);
+	if (!m) return { verbose: false, mode: null, path: line };
+	const mode = m[1];
+	const gnu = line.match(/^[\-dlhcbpsDL][\-rwxstST]{9}[+@.]?\s+\S+\s+\S+\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/);
+	if (gnu) return { verbose: true, mode, path: gnu[1] };
+	const bsd = line.match(/^[\-dlhcbpsDL][\-rwxstST]{9}[+@.]?\s+\d+\s+\S+\s+\S+\s+\d+\s+[A-Z][a-z]{2}\s+\d+\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/);
+	if (bsd) return { verbose: true, mode, path: bsd[1] };
+	return { verbose: true, mode, path: line.split(/\s+/).slice(5).join(' ') };
+}
+
+export function validateTarEntryList(listing, options = {}) {
+	const allowedPrefixes = (options.allowedPrefixes || [])
+		.map((p) => String(p || '').replaceAll('\\', '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, ''))
+		.filter(Boolean);
+	const allowSymlinksInsidePrefix = Boolean(options.allowRelativeSymlinks);
 	for (const raw of String(listing || '').split(/\r?\n/)) {
-		const entry = raw.trim();
-		if (!entry) continue;
+		const line = raw.trim();
+		if (!line) continue;
+		const parsed = parseVerboseTarLine(line);
+		let entry = parsed.path;
+		if (parsed.verbose) {
+			const isLink = parsed.mode === 'l' || parsed.mode === 'h';
+			if (parsed.mode !== '-' && parsed.mode !== 'd' && !(allowSymlinksInsidePrefix && parsed.mode === 'l')) {
+				return { ok: false, unsafeEntry: line, reason: `disallowed tar entry type (${parsed.mode})` };
+			}
+			if (isLink) {
+				const arrow = entry.indexOf(' -> ');
+				if (!allowSymlinksInsidePrefix || parsed.mode !== 'l' || arrow === -1) {
+					return { ok: false, unsafeEntry: line, reason: 'disallowed link entry' };
+				}
+				const target = entry.slice(arrow + 4).trim().replaceAll('\\', '/');
+				if (target.startsWith('/') || /^[A-Za-z]:/.test(target) || target.split('/').filter((s) => s === '..').length > 4) {
+					return { ok: false, unsafeEntry: line, reason: 'unsafe symlink target' };
+				}
+				entry = entry.slice(0, arrow).trim();
+			} else if (entry.includes(' -> ') || entry.includes(' link to ')) {
+				return { ok: false, unsafeEntry: line, reason: 'disallowed link entry' };
+			}
+		}
 		const norm = entry.replaceAll('\\', '/');
 		if (norm.startsWith('/') || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) {
-			return { ok: false, unsafeEntry: entry };
+			return { ok: false, unsafeEntry: entry, reason: 'path traversal or absolute path' };
+		}
+		if (allowedPrefixes.length > 0) {
+			const stripped = norm.replace(/^\.\//, '').replace(/\/+$/, '');
+			const allowed = allowedPrefixes.some((prefix) => stripped === prefix || stripped.startsWith(`${prefix}/`));
+			if (!allowed) {
+				return { ok: false, unsafeEntry: entry, reason: `outside allowed prefixes` };
+			}
 		}
 	}
 	return { ok: true };
@@ -229,16 +276,26 @@ function packArchive(rootDir, paths, archivePath, format) {
 	return true;
 }
 
-function verifyAndUnpackArchive(rootDir, archivePath, format) {
+export async function allowedIdeCachePrefixes(rootDir) {
+	const dirs = await discoverIdeDirs(rootDir);
+	const prefixes = dirs.map((d) => (d === '' ? 'node_modules' : `${d}/node_modules`));
+	prefixes.push('.build/typings');
+	return [...new Set(prefixes)];
+}
+
+export function verifyAndUnpackArchive(rootDir, archivePath, format, allowedPrefixes = []) {
+	// node_modules/.bin uses relative symlinks (e.g. ../typescript/bin/tsc) on Linux;
+	// permit only bounded relative symlinks strictly inside allowed node_modules prefixes.
+	const opts = { allowedPrefixes, allowRelativeSymlinks: allowedPrefixes.some((p) => p.endsWith('node_modules')) };
 	if (format === 'zst') {
 		if (process.platform !== 'win32') {
-			const list = spawnSync('tar', ['--use-compress-program=zstd -d', '-tf', archivePath], {
+			const list = spawnSync('tar', ['--use-compress-program=zstd -d', '-tvf', archivePath], {
 				encoding: 'utf8',
 				maxBuffer: 256 * 1024 * 1024,
 			});
 			if (list.status === 0) {
-				const check = validateTarEntryList(list.stdout);
-				if (!check.ok) throw new Error(`Unsafe tar entry rejected: ${check.unsafeEntry}`);
+				const check = validateTarEntryList(list.stdout, opts);
+				if (!check.ok) throw new Error(`Unsafe tar entry rejected (${check.reason || 'invalid'}): ${check.unsafeEntry}`);
 				const ex = spawnSync('tar', ['--use-compress-program=zstd -d -T0', '-xf', archivePath], {
 					cwd: rootDir,
 					encoding: 'utf8',
@@ -250,10 +307,10 @@ function verifyAndUnpackArchive(rootDir, archivePath, format) {
 		const z = spawnSync('zstd', ['-d', '-T0', '-q', '-f', archivePath, '-o', tarPath], { encoding: 'utf8' });
 		if (z.status !== 0) throw new Error(`zstd decompress failed: ${z.stderr}`);
 		try {
-			const listTar = spawnSync('tar', ['-tf', tarPath], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+			const listTar = spawnSync('tar', ['-tvf', tarPath], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 			if (listTar.status !== 0) throw new Error(`tar list failed: ${listTar.stderr}`);
-			const check = validateTarEntryList(listTar.stdout);
-			if (!check.ok) throw new Error(`Unsafe tar entry rejected: ${check.unsafeEntry}`);
+			const check = validateTarEntryList(listTar.stdout, opts);
+			if (!check.ok) throw new Error(`Unsafe tar entry rejected (${check.reason || 'invalid'}): ${check.unsafeEntry}`);
 			const t = spawnSync('tar', ['-xf', tarPath], { cwd: rootDir, encoding: 'utf8' });
 			if (t.status !== 0) throw new Error(`tar extract failed: ${t.stderr}`);
 		} finally {
@@ -261,12 +318,12 @@ function verifyAndUnpackArchive(rootDir, archivePath, format) {
 		}
 		return;
 	}
-	const listFlag = format === 'tar' ? '-tf' : '-tzf';
+	const listFlag = format === 'tar' ? '-tvf' : '-tzvf';
 	const exFlag = format === 'tar' ? '-xf' : '-xzf';
 	const list = spawnSync('tar', [listFlag, archivePath], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 	if (list.status !== 0) throw new Error(`tar list failed: ${list.stderr}`);
-	const check = validateTarEntryList(list.stdout);
-	if (!check.ok) throw new Error(`Unsafe tar entry rejected: ${check.unsafeEntry}`);
+	const check = validateTarEntryList(list.stdout, opts);
+	if (!check.ok) throw new Error(`Unsafe tar entry rejected (${check.reason || 'invalid'}): ${check.unsafeEntry}`);
 	const res = spawnSync('tar', [exFlag, archivePath], { cwd: rootDir, encoding: 'utf8' });
 	if (res.status !== 0) throw new Error(`tar extract failed: ${res.stderr}`);
 }
@@ -350,7 +407,8 @@ export async function restoreIdeDeps({ rootDir = process.cwd(), osArch, buildFla
 				console.warn(`[ci-cache] integrity check failed at ${base}: ${check.reason}; ignoring`);
 				continue;
 			}
-			verifyAndUnpackArchive(rootDir, archPath, metaFmt);
+			const allowedPrefixes = await allowedIdeCachePrefixes(rootDir);
+			verifyAndUnpackArchive(rootDir, archPath, metaFmt, allowedPrefixes);
 			console.log(`[ci-cache] HIT ${base}.${metaExt} (${(check.bytes / 1024 / 1024).toFixed(1)} MiB, sha256=${check.sha256.slice(0, 12)})`);
 			return { hit: true, base, key, bytes: check.bytes, sha256: check.sha256 };
 		}
@@ -406,10 +464,15 @@ export async function saveIdeDeps({ rootDir = process.cwd(), osArch, buildFlags 
 			createdAt: new Date().toISOString(),
 		};
 		writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
-		putOnce(cfg.bucket, cfg.region, `${writeBase}.${ext}`, archPath, 'application/octet-stream');
-		const metaRes = putOnce(cfg.bucket, cfg.region, `${writeBase}.meta.json`, metaPath, 'application/json');
-		console.log(`[ci-cache] ${metaRes.written ? 'SAVED' : 'EXISTS'} ${writeBase}.${ext} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${paths.length} dirs, sha256=${sha256.slice(0, 12)})`);
-		return { saved: metaRes.written, existed: Boolean(metaRes.existed), key, bytes, sha256 };
+		try {
+			putOnce(cfg.bucket, cfg.region, `${writeBase}.${ext}`, archPath, 'application/octet-stream');
+			const metaRes = putOnce(cfg.bucket, cfg.region, `${writeBase}.meta.json`, metaPath, 'application/json');
+			console.log(`[ci-cache] ${metaRes.written ? 'SAVED' : 'EXISTS'} ${writeBase}.${ext} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${paths.length} dirs, sha256=${sha256.slice(0, 12)})`);
+			return { saved: metaRes.written, existed: Boolean(metaRes.existed), key, bytes, sha256 };
+		} catch (err) {
+			console.warn(`[ci-cache] save skipped (non-fatal): ${err instanceof Error ? err.message : String(err)}`);
+			return { saved: false, refused: true, key };
+		}
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
@@ -452,6 +515,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		}
 	}).catch((err) => {
 		console.error(`[ci-cache] ${err instanceof Error ? err.message : String(err)}`);
-		process.exit(1);
+		if (command === 'restore-ide-deps' && flags['require-hit'] === '1') process.exit(1);
 	});
 }
