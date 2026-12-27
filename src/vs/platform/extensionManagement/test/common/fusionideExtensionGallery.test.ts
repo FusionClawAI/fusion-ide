@@ -94,10 +94,19 @@ suite('FusionIDE extension gallery control manifest', () => {
 		);
 	}
 
+	const testGallery = {
+		serviceUrl: 'https://open-vsx.test/vscode/gallery',
+		controlUrl: 'https://open-vsx.test/control.json',
+		extensionUrlTemplate: 'https://open-vsx.test/vscode/unpkg/{publisher}/{name}/{version}/{path}',
+		resourceUrlTemplate: 'https://open-vsx.test/vscode/asset/{publisher}/{name}/{version}/Microsoft.VisualStudio.Code.WebResources/{path}',
+		nlsBaseUrl: 'https://open-vsx.test/nls',
+	};
+
 	test('does not mark fusionclaw.fusionide-bridge as deprecated when extensionId matches chatExtensionId', async () => {
 		const productService: IProductService = {
 			_serviceBrand: undefined,
 			...product,
+			extensionsGallery: testGallery,
 			defaultChatAgent: {
 				...product.defaultChatAgent,
 				extensionId: 'fusionclaw.fusionide-bridge',
@@ -112,6 +121,7 @@ suite('FusionIDE extension gallery control manifest', () => {
 		const productService: IProductService = {
 			_serviceBrand: undefined,
 			...product,
+			extensionsGallery: testGallery,
 			defaultChatAgent: {
 				...product.defaultChatAgent,
 				extensionId: 'example.completions',
