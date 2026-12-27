@@ -92,8 +92,8 @@ async function ensureChromiumReady() {
 async function main() {
 	const started = performance.now();
 	const cpus = availableParallelism();
-	const nodeShards = Number.parseInt(process.env.IDE_NODE_TEST_SHARDS || '', 10) || Math.max(2, Math.min(4, Math.floor(cpus / 2)));
-	const browserShards = Number.parseInt(process.env.IDE_BROWSER_TEST_SHARDS || '', 10) || Math.max(3, Math.min(6, Math.floor(cpus * 0.75)));
+	const nodeShards = Number.parseInt(process.env.IDE_NODE_TEST_SHARDS || '', 10) || Math.max(2, Math.min(3, Math.floor(cpus / 3)));
+	const browserShards = Number.parseInt(process.env.IDE_BROWSER_TEST_SHARDS || '', 10) || Math.max(2, Math.min(4, Math.floor(cpus / 2)));
 	console.log(`[ide-ci] starting parallel validation (cpus=${cpus}, nodeShards=${nodeShards}, browserShards=${browserShards})`);
 
 	// Start independent compile checks, Chromium check, and transpile concurrently at T=0
@@ -166,7 +166,8 @@ async function main() {
 	const failed = allResults.filter((r) => !r.ok);
 	for (const r of allResults) {
 		if (!r.ok) {
-			console.error(`\n=== FAILED: ${r.name} ===\n${r.output.slice(-6000)}`);
+			const clean = r.output.replace(/_devCssData=[^&\s]+/g, '_devCssData=<redacted>');
+			console.error(`\n=== FAILED: ${r.name} ===\n${clean.slice(-6000)}`);
 		} else if (r.name.startsWith('test-node-') || r.name.startsWith('test-browser-')) {
 			const tail = r.output.split('\n').filter((l) => /passing|failing|pending/i.test(l)).slice(-3).join(' | ');
 			if (tail) console.log(`[ide-ci] ${r.name}: ${tail}`);
