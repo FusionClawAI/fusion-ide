@@ -56,7 +56,7 @@ function createManifestService(): IExtensionGalleryManifestService {
 	const manifest: IExtensionGalleryManifest = {
 		version: '1.0.0',
 		resources: [
-			{ id: 'https://open-vsx.test/control.json', type: ExtensionGalleryResourceType.ExtensionControlUri },
+			{ id: 'https://open-vsx.test/vscode/gallery', type: ExtensionGalleryResourceType.ExtensionQueryService },
 		],
 		capabilities: { extensionQuery: {} },
 	};
