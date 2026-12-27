@@ -451,7 +451,18 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		const customMenubar = this.instantiationService.createInstance(CustomMenubarControl);
 		this.customMenubar.value = customMenubar;
 
-		this.menubar = append(this.leftContent, $('div.menubar'));
+		// --- Start FusionIDE ---
+		// Preserve app icon -> menus -> credits order even when the menubar is
+		// installed dynamically after createContentArea() (e.g. compact -> classic).
+		const menubar = $('div.menubar');
+		const creditsElement = this.leftContent.querySelector('.fusionclaw-credits');
+		if (creditsElement && creditsElement.parentElement === this.leftContent) {
+			this.leftContent.insertBefore(menubar, creditsElement);
+		} else {
+			this.leftContent.appendChild(menubar);
+		}
+		this.menubar = menubar;
+		// --- End FusionIDE ---
 		this.menubar.setAttribute('role', 'menubar');
 
 		this.customMenubarDisposables.add(customMenubar.onVisibilityChange(e => this.onMenubarVisibilityChanged(e)));

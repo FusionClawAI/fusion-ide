@@ -67,7 +67,9 @@ export class ChatGettingStartedContribution extends Disposable implements IWorkb
 
 		// Don't reveal if user prefers the agent sessions welcome page
 		const startupEditor = this.configurationService.getValue<string>('workbench.startupEditor');
-		if (startupEditor !== 'agentSessionsWelcomePage') {
+		// --- Start FusionIDE ---
+		if (startupEditor !== 'agentSessionsWelcomePage' && this.configurationService.getValue('fusionclaw.chat.unifiedPanel') !== true) {
+		// --- End FusionIDE ---
 			// Open Chat view
 			this.chatWidgetService.revealWidget();
 		}

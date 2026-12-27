@@ -216,10 +216,18 @@ abstract class OpenChatGlobalAction extends Action2 {
 			icon: Codicon.chatSparkle,
 			f1: true,
 			category: CHAT_CATEGORY,
-			precondition: ContextKeyExpr.and(
-				ChatContextKeys.Setup.hidden.negate(),
-				ChatContextKeys.Setup.disabledInWorkspace.negate(),
+			// --- Start FusionIDE ---
+			// Keep global chat open keybindings (Ctrl+Alt+I / Ctrl+Shift+I) and
+			// command palette access active in unifiedPanel mode even though
+			// ChatContextKeys.Setup.hidden is forced true to hide native chat UI.
+			precondition: ContextKeyExpr.or(
+				ContextKeyExpr.equals('config.fusionclaw.chat.unifiedPanel', true),
+				ContextKeyExpr.and(
+					ChatContextKeys.Setup.hidden.negate(),
+					ChatContextKeys.Setup.disabledInWorkspace.negate(),
+				)
 			)
+			// --- End FusionIDE ---
 		});
 	}
 

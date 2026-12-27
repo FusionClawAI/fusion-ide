@@ -18,6 +18,7 @@ import { TestConfigurationService } from '../../../../../platform/configuration/
 import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IUpdateService, State } from '../../../../../platform/update/common/update.js';
+import { TITLE_BAR_SETTINGS } from '../../../../browser/layout.js';
 import { FusionideMenubarToggle } from '../../../../browser/parts/titlebar/fusionideMenubarToggle.js';
 import { CustomMenubarControl } from '../../../../browser/parts/titlebar/menubarControl.js';
 import { LayoutSettings, shouldShowCustomTitleBar } from '../../../../services/layout/browser/layoutService.js';
@@ -138,5 +139,48 @@ suite('FusionIDE retractable menu header', () => {
 		});
 		assert.strictEqual(configuration.getValue(LayoutSettings.FUSIONIDE_RETRACTABLE_MENU_BAR), true);
 		assert.strictEqual(shouldShowCustomTitleBar(configuration, window, false), true);
+		assert.ok(TITLE_BAR_SETTINGS.includes(LayoutSettings.FUSIONIDE_RETRACTABLE_MENU_BAR));
+
+		const nonBooleanConfiguration = new TestConfigurationService({
+			window: { commandCenter: false, menuBarVisibility: 'hidden' },
+			workbench: { activityBar: { location: 'hidden' }, layoutControl: { enabled: false }, editor: { editorActionsLocation: 'default', showTabs: 'multiple' } },
+			fusionclaw: { window: { retractableMenuBar: 'false' } },
+		});
+		assert.strictEqual(shouldShowCustomTitleBar(nonBooleanConfiguration, window, false), false);
+	});
+
+	test('pointer click on toggle while temporarily expanded collapses without pinning open', async () => {
+		const header = await createHeader();
+		// Collapse and save preference.
+		header.button().click();
+		assert.strictEqual(header.toggle.expanded, false);
+		// Temporarily reveal via keyboard focus.
+		header.control.toggleFocus();
+		assert.strictEqual(header.toggle.expanded, true);
+		assert.strictEqual(header.button().getAttribute('aria-expanded'), 'true');
+		// Simulate a real pointer click: mousedown bubbles to window (collapsing
+		// the menubar) before mouseup and click fire on the toggle button.
+		header.button().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+		header.button().dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+		header.button().click();
+		assert.strictEqual(header.toggle.expanded, false);
+		assert.strictEqual(header.menuElement.style.display, 'none');
+		// Persisted collapsed preference must remain collapsed across remount.
+		header.toggles.clear();
+		assert.strictEqual(header.mountToggle().expanded, false);
+	});
+
+	test('cancelled pointer press followed by keyboard activation still expands', async () => {
+		const header = await createHeader();
+		header.button().click();
+		header.control.toggleFocus();
+		assert.strictEqual(header.toggle.expanded, true);
+		// Mousedown on toggle collapses menu, then user drags away (no click).
+		header.button().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+		assert.strictEqual(header.toggle.expanded, false);
+		// Keyboard activation later must clear the stale flag and expand.
+		header.button().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		header.button().click();
+		assert.strictEqual(header.toggle.expanded, true);
 	});
 });

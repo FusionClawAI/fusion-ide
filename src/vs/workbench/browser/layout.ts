@@ -145,6 +145,9 @@ export const TITLE_BAR_SETTINGS = [
 	...COMMAND_CENTER_SETTINGS,
 	LayoutSettings.EDITOR_ACTIONS_LOCATION,
 	LayoutSettings.LAYOUT_ACTIONS,
+	// --- Start FusionIDE ---
+	LayoutSettings.FUSIONIDE_RETRACTABLE_MENU_BAR,
+	// --- End FusionIDE ---
 	MenuSettings.MenuBarVisibility,
 	TitleBarSetting.TITLE_BAR_STYLE,
 	TitleBarSetting.CUSTOM_TITLE_BAR_VISIBILITY,

@@ -33,7 +33,7 @@ import { IExtensionManagementService } from '../../platform/extensionManagement/
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../platform/log/common/log.js';
 import { promiseWithResolvers } from '../../base/common/async.js';
-import { shouldUseEnvironmentVariableCollection } from '../../platform/terminal/common/terminalEnvironment.js';
+import { fusionideFilterTerminalEnv, shouldUseEnvironmentVariableCollection } from '../../platform/terminal/common/terminalEnvironment.js';
 
 class CustomVariableResolver extends AbstractVariableResolverService {
 	constructor(
@@ -214,7 +214,11 @@ export class RemoteTerminalChannel extends Disposable implements IServerChannel<
 		const resolverEnv = { ...args.resolverEnv };
 		// Only keys are inspected, `null` values are kept so they can unset inherited variables
 		removeDangerousEnvVariables(resolverEnv as platform.IProcessEnvironment);
-		const baseEnv = await buildUserEnvironment(resolverEnv, !!args.shellLaunchConfig.useShellEnvironment, platform.language, this._environmentService, this._logService, this._configurationService);
+		// --- Start FusionIDE ---
+		// Strip FusionClaw control variables before variable resolution (`${env:FUSIONCLAW_*}`)
+		// and terminal env construction so shells cannot inherit or expand them.
+		const baseEnv = fusionideFilterTerminalEnv(await buildUserEnvironment(resolverEnv, !!args.shellLaunchConfig.useShellEnvironment, platform.language, this._environmentService, this._logService, this._configurationService));
+		// --- End FusionIDE ---
 		this._logService.trace('baseEnv', baseEnv);
 
 		const reviveWorkspaceFolder = (workspaceData: IWorkspaceFolderData): IWorkspaceFolder => {
@@ -260,14 +264,18 @@ export class RemoteTerminalChannel extends Disposable implements IServerChannel<
 			await mergedCollection.applyToProcessEnvironment(env, { workspaceFolder }, variableResolver);
 		}
 
+		// --- Start FusionIDE ---
+		const filteredEnv = fusionideFilterTerminalEnv(env);
+		// --- End FusionIDE ---
+
 		// Fork the process and listen for messages
-		this._logService.debug(`Terminal process launching on remote agent`, { shellLaunchConfig, initialCwd, cols: args.cols, rows: args.rows, env });
+		this._logService.debug(`Terminal process launching on remote agent`, { shellLaunchConfig, initialCwd, cols: args.cols, rows: args.rows, env: filteredEnv });
 
 		// Setup the CLI server to support forwarding commands run from the CLI
 		const ipcHandlePath = createRandomIPCHandle();
-		env.VSCODE_IPC_HOOK_CLI = ipcHandlePath;
+		filteredEnv.VSCODE_IPC_HOOK_CLI = ipcHandlePath;
 
-		const persistentProcessId = await this._ptyHostService.createProcess(shellLaunchConfig, initialCwd, args.cols, args.rows, args.unicodeVersion, env, baseEnv, args.options, args.shouldPersistTerminal, args.workspaceId, args.workspaceName);
+		const persistentProcessId = await this._ptyHostService.createProcess(shellLaunchConfig, initialCwd, args.cols, args.rows, args.unicodeVersion, filteredEnv, baseEnv, args.options, args.shouldPersistTerminal, args.workspaceId, args.workspaceName);
 		const commandsExecuter: ICommandsExecuter = {
 			executeCommand: <T>(id: string, ...args: unknown[]): Promise<T> => this._executeCommand(persistentProcessId, id, args, uriTransformer)
 		};
@@ -335,7 +343,9 @@ export class RemoteTerminalChannel extends Disposable implements IServerChannel<
 	}
 
 	private _getEnvironment(): platform.IProcessEnvironment {
-		return { ...process.env };
+		// --- Start FusionIDE ---
+		return fusionideFilterTerminalEnv({ ...process.env });
+		// --- End FusionIDE ---
 	}
 
 	private _getWslPath(original: string, direction: 'unix-to-win' | 'win-to-unix'): Promise<string> {

@@ -126,3 +126,34 @@ export function sanitizeCwd(cwd: string): string {
 export function shouldUseEnvironmentVariableCollection(slc: IShellLaunchConfig): boolean {
 	return !slc.strictEnv;
 }
+
+// --- Start FusionIDE ---
+/**
+ * Strip FusionClaw's control variables from every terminal environment.
+ *
+ * FusionClaw already starts the server with an allowlisted environment, so no
+ * provider credential reaches the process tree at all. What remains is the
+ * bridge handle it must pass us - the path to a 0600 file holding the loopback
+ * bridge URL and its token. The extension host needs it; a shell does not, and
+ * a shell that could read it could drive the desktop's bridge as though it were
+ * the IDE.
+ *
+ * Applied at every terminal env entry point (remote env query, variable
+ * resolution base env, pty persistence/spawn, and TerminalProcess) so neither
+ * `${env:FUSIONCLAW_*}` expansion, serialized terminal state, nor user
+ * `terminal.integrated.env.*` overrides can leak control variables to a shell.
+ */
+export function fusionideFilterTerminalEnv<T extends { [key: string]: string | undefined } | undefined>(env: T): T {
+	if (!env) {
+		return env;
+	}
+	const filtered: { [key: string]: string | undefined } = {};
+	for (const key of Object.keys(env)) {
+		if (key.toUpperCase().startsWith('FUSIONCLAW_')) {
+			continue;
+		}
+		filtered[key] = env[key];
+	}
+	return filtered as T;
+}
+// --- End FusionIDE ---

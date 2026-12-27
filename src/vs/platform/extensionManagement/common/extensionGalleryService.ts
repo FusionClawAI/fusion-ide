@@ -1977,15 +1977,24 @@ export abstract class AbstractExtensionGalleryService implements IExtensionGalle
 			}
 		}
 
-		deprecated[this.productService.defaultChatAgent.extensionId.toLowerCase()] = {
-			disallowInstall: true,
-			extension: {
-				id: this.productService.defaultChatAgent.chatExtensionId,
-				displayName: 'GitHub Copilot Chat',
-				autoMigrate: { storage: false, donotDisable: true },
-				preRelease: this.productService.quality !== 'stable'
-			}
-		};
+		// --- Start FusionIDE ---
+		// Unification deprecates the separate completions extension once the chat
+		// extension provides both features. When both point at the same extension
+		// (`fusionclaw.fusionide-bridge`), marking it deprecated flags the bridge
+		// itself as disallowed and tells users to migrate to GitHub Copilot Chat.
+		if (this.productService.defaultChatAgent
+			&& this.productService.defaultChatAgent.extensionId.toLowerCase() !== this.productService.defaultChatAgent.chatExtensionId.toLowerCase()) {
+			deprecated[this.productService.defaultChatAgent.extensionId.toLowerCase()] = {
+				disallowInstall: true,
+				extension: {
+					id: this.productService.defaultChatAgent.chatExtensionId,
+					displayName: 'GitHub Copilot Chat',
+					autoMigrate: { storage: false, donotDisable: true },
+					preRelease: this.productService.quality !== 'stable'
+				}
+			};
+		}
+		// --- End FusionIDE ---
 
 		return { malicious, deprecated, search, autoUpdate };
 	}

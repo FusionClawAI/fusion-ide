@@ -17,6 +17,9 @@ import { ILogService, LogLevel } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
 import { ChildProcessMonitor } from './childProcessMonitor.js';
+// --- Start FusionIDE ---
+import { fusionideFilterTerminalEnv } from '../common/terminalEnvironment.js';
+// --- End FusionIDE ---
 import { getShellIntegrationInjection, IShellIntegrationConfigInjection, sanitizeEnvForLogging } from './terminalEnvironment.js';
 import { WindowsShellHelper } from './windowsShellHelper.js';
 import { IPty, IPtyForkOptions, IWindowsPtyForkOptions, spawn } from 'node-pty';
@@ -84,34 +87,8 @@ const generalShellTypeMap = new Map<string, GeneralShellType>([
 ]);
 
 // --- Start FusionIDE ---
-/**
- * Strip FusionClaw's control variables from every terminal environment.
- *
- * FusionClaw already starts this server with an allowlisted environment, so no
- * provider credential reaches the process tree at all. What remains is the
- * bridge handle it must pass us  -  the path to a 0600 file holding the loopback
- * bridge URL and its token. The extension host needs it; a shell does not, and
- * a shell that could read it could drive the desktop's bridge as though it were
- * the IDE.
- *
- * No extension API can do this: `EnvironmentVariableCollection` only appends,
- * replaces, or prepends *named* variables  -  it cannot remove one, and it cannot
- * see a variable a user re-injected through `terminal.integrated.env.*`. This
- * is the one choke point every PTY passes through, which is why it is a patch.
- */
-function fusionideFilterTerminalEnv<T extends { [key: string]: string | undefined } | undefined>(env: T): T {
-	if (!env) {
-		return env;
-	}
-	const filtered: { [key: string]: string | undefined } = {};
-	for (const key of Object.keys(env)) {
-		if (key.toUpperCase().startsWith('FUSIONCLAW_')) {
-			continue;
-		}
-		filtered[key] = env[key];
-	}
-	return filtered as T;
-}
+// Terminal env filtering lives in ../common/terminalEnvironment.ts (`fusionideFilterTerminalEnv`)
+// so remoteTerminalChannel, ptyService, and TerminalProcess share one choke point.
 // --- End FusionIDE ---
 
 export class TerminalProcess extends Disposable implements ITerminalChildProcess {
@@ -144,6 +121,9 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 	private _delayedResizer: DelayedResizer | undefined;
 	private readonly _initialCwd: string;
 	private readonly _ptyOptions: IPtyForkOptions | IWindowsPtyForkOptions;
+	// --- Start FusionIDE ---
+	private readonly _executableEnv: IProcessEnvironment;
+	// --- End FusionIDE ---
 
 	private _isPtyPaused: boolean = false;
 	private _unacknowledgedCharCount: number = 0;
@@ -171,12 +151,15 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		/**
 		 * environment used for `findExecutable`
 		 */
-		private readonly _executableEnv: IProcessEnvironment,
+		executableEnv: IProcessEnvironment,
 		private readonly _options: ITerminalProcessOptions,
 		@ILogService private readonly _logService: ILogService,
 		@IProductService private readonly _productService: IProductService
 	) {
 		super();
+		// --- Start FusionIDE ---
+		this._executableEnv = fusionideFilterTerminalEnv(executableEnv);
+		// --- End FusionIDE ---
 		let name: string;
 		if (isWindows) {
 			name = path.basename(this.shellLaunchConfig.executable || '');
