@@ -47,8 +47,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.source_commit }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
+      - name: Refuse a commit that is not on mac-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse --is-shallow-repository)" = false ] \
+            || { echo "::error::the history is shallow, so whether $SOURCE_COMMIT is on mac-release cannot be known"; exit 1; }
+          git rev-parse --verify --quiet 'refs/remotes/origin/mac-release^{commit}' >/dev/null \
+            || { echo "::error::mac-release was not fetched, so whether $SOURCE_COMMIT is on it cannot be known"; exit 1; }
+          git merge-base --is-ancestor "$SOURCE_COMMIT" refs/remotes/origin/mac-release \
+            || { echo "::error::$SOURCE_COMMIT is not on mac-release: only that branch's commits are built and staged"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$(git rev-parse "$SOURCE_COMMIT^{commit}")" ] \
+            || { echo "::error::the checkout is not $SOURCE_COMMIT"; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
