@@ -55,10 +55,9 @@ import buildfile from './buildfile.ts';
 import { fetchUrls } from './lib/fetch.ts';
 import { downloadFeedPackage } from './lib/azureFeed.ts';
 // --- Start FusionIDE ---
-// Proprietary GitHub Copilot (@github/copilot*, @vscode/copilot-api) and Microsoft
-// telemetry/sandbox SDKs (@microsoft/1ds-*, @microsoft/mxc-sdk) are excluded from the
-// FusionIDE reh-web pack for license and ToS compliance. Only open-source ripgrep filtering stays.
-import { getRipgrepExcludeFilter } from './lib/copilot.ts';
+// prepareBuiltInCopilotRipgrepShim removed with the built-in Copilot extension (see below).
+// The remaining helpers serve the SERVER-side agent host runtime and must stay.
+import { ensureCopilotPlatformPackage, getCopilotExcludeFilter, getCopilotRuntimePrebuildFiles, getCopilotTgrepExcludeFilter, getMxcExcludeFilter, getRipgrepExcludeFilter } from './lib/copilot.ts';
 // --- End FusionIDE ---
 import { readAgentSdkResults } from './agent-sdk/common.ts';
 
@@ -485,17 +484,19 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 		const dependenciesSrc = productionDependencies.map(d => path.relative(REPO_ROOT, d)).map(d => [`${d}/**`, `!${d}/**/{test,tests}/**`, `!${d}/.bin/**`]).flat();
 		const cleanedDeps = gulp.src(dependenciesSrc, { base: 'remote', dot: true })
 			// filter out unnecessary files, no source maps in server build
-			.pipe(filter(['**', '!**/package-lock.json', '!**/*.{js,css}.map', '!node_modules/@github/copilot*/**', '!node_modules/@vscode/copilot*/**', '!node_modules/@microsoft/1ds-*/**', '!node_modules/@microsoft/mxc-sdk/**']))
+			.pipe(filter(['**', '!**/package-lock.json', '!**/*.{js,css}.map']))
 			.pipe(util.cleanNodeModules(path.join(import.meta.dirname, '.moduleignore')))
 			.pipe(util.cleanNodeModules(path.join(import.meta.dirname, `.moduleignore.${process.platform}`)));
-		// --- Start FusionIDE ---
-		// Proprietary Copilot runtime prebuilds and Microsoft telemetry/mxc packages are excluded.
-		const deps = cleanedDeps
+		ensureCopilotPlatformPackage(platform, arch, 'remote/node_modules');
+		const copilotRuntimePrebuilds = gulp.src(getCopilotRuntimePrebuildFiles(platform, arch, 'remote/node_modules'), { base: 'remote', dot: true, allowEmpty: true });
+		const deps = es.merge(cleanedDeps, copilotRuntimePrebuilds)
+			.pipe(filter(getCopilotExcludeFilter(platform, arch)))
+			.pipe(filter(getCopilotTgrepExcludeFilter(platform, arch)))
 			.pipe(filter(getRipgrepExcludeFilter(platform, arch)))
+			.pipe(filter(getMxcExcludeFilter(arch)))
 			.pipe(jsFilter)
 			.pipe(util.stripSourceMappingURL())
 			.pipe(jsFilter.restore);
-		// --- End FusionIDE ---
 
 		const nodePath = `.build/node/v${nodeVersion}/${platform}-${arch}`;
 		const node = gulp.src(`${nodePath}/**`, { base: nodePath, dot: true });

@@ -65,10 +65,12 @@ FusionClaw does not use. These are **build-config** edits (not source patches),
 each marked with `// --- Start FusionIDE --- … // --- End FusionIDE ---` so they
 survive an upstream rebase:
 
-- **All GitHub Copilot components (both built-in Chat extension AND server-side
-  `@github/copilot`, `@github/copilot-sdk`, `@vscode/copilot-api`) are excluded.**
-  FusionClaw injects its own BYOK/Gateway agent via `fusionide-bridge`. Removed from
-  `remote/package.json`, `build/gulpfile.reh.ts`, and `build/npm/dirs.ts`.
+- **The built-in GitHub Copilot Chat extension stays excluded.**
+  FusionClaw supplies its agent via `fusionide-bridge`. The build skips the
+  extension install, compilation and packaging. The server-side agent host
+  requires `@github/copilot-sdk` and `@vscode/copilot-api`. The direct
+  `@github/copilot` dependency pins the platform runtime that
+  `build/gulpfile.reh.ts` selects for the target OS and architecture.
 - **Microsoft OAuth-bound auth extensions (`github-authentication`,
   `microsoft-authentication`), niche language grammars, extra themes, and legacy
   task-runner extensions are pruned.** See `fusionDroppedExtensions` in
@@ -76,9 +78,12 @@ survive an upstream rebase:
   `microsoft-authentication` ensures Microsoft's official VS Code OAuth Client IDs,
   `vscode.dev/redirect` URIs, and App Insights keys are never shipped. Common
   languages stay out-of-box; open-source grammars/themes remain reinstallable from Open VSX.
-- **Microsoft telemetry SDKs (`@microsoft/1ds-*`) and the sandbox SDK
-  (`@microsoft/mxc-sdk`) are removed from `remote/package.json`** and filtered out
-  of `build/gulpfile.reh.ts`.
+- **The remote server packages the agent host's dynamic imports.**
+  Keep `@microsoft/1ds-core-js`, `@microsoft/1ds-post-js` and
+  `@microsoft/mxc-sdk` in `remote/package.json`. The pack filters sandbox
+  binaries by target architecture. Telemetry remains disabled under the
+  product policy below. Run `node --test build/lib/test/agentHostDependencies.test.ts`
+  after changing the server dependencies.
 - **Windows PE version metadata (`patchWin32DependenciesTask`)** stamps `FusionClaw`
   company/copyright metadata instead of `Microsoft Corporation`.
 - **The reh-web `serverTask` runs the core compile and the extension compile in
