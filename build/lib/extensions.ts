@@ -312,19 +312,18 @@ export function fromGithub({ name, version, repo, sha256, metadata }: IExtension
  */
 const nativeExtensions = [
 	'git',
-	'microsoft-authentication',
 ];
 
 // --- Start FusionIDE ---
-// Built-in extensions dropped from the FusionIDE reh-web pack to keep it lightweight:
-// niche language grammars, extra color themes, and legacy task-runner extensions. Open VSX
-// stays enabled, so users can reinstall any of these on demand. Spread into
-// `excludedExtensions` below (which drives the compile globs and the runtime builtin manifest
-// via scanBuiltinExtensions) and re-used by the reh-web ship-list filter in gulpfile.reh.ts.
-// Common languages (python/go/rust/java/cpp/csharp/php/ruby/powershell/shellscript/sql/
-// docker/...) are deliberately KEPT out-of-box, as are less/scss and the default themes
-// (theme-defaults, theme-seti).
+// Built-in extensions dropped from the FusionIDE reh-web pack:
+// - Proprietary / Microsoft-OAuth-bound auth extensions (`github-authentication`,
+//   `microsoft-authentication`) that ship Microsoft's official VS Code OAuth Client IDs,
+//   vscode.dev redirect URIs, and Application Insights keys.
+// - Niche language grammars, extra color themes, and legacy task-runner extensions.
+// Open VSX stays enabled, so users can reinstall any open-source language/theme on demand.
 export const fusionDroppedExtensions = [
+	// Microsoft VS Code OAuth client IDs and telemetry keys (excluded for license/ToS compliance)
+	'github-authentication', 'microsoft-authentication',
 	// niche language grammars
 	'clojure', 'coffeescript', 'dart', 'fsharp', 'groovy', 'hlsl', 'julia', 'latex', 'lua',
 	'objective-c', 'perl', 'pug', 'r', 'restructuredtext', 'shaderlab', 'swift', 'vb',

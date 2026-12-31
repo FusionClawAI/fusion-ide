@@ -65,24 +65,22 @@ FusionClaw does not use. These are **build-config** edits (not source patches),
 each marked with `// --- Start FusionIDE --- … // --- End FusionIDE ---` so they
 survive an upstream rebase:
 
-- **The built-in GitHub Copilot Chat extension is not built or shipped.**
-  FusionClaw injects its own agent via `fusionide-bridge`. Removed from
-  `build/gulpfile.reh.ts` (the `compileCopilotExtensionBuildTask` stage, the
-  `prepareCopilotRipgrepShimTaskREH` package step, and the reh-web ship-list) and
-  from `build/npm/dirs.ts` (skips its ~1.34 GB npm install). The
-  `extensions/copilot` source stays in the tree for rebases. The **server-side**
-  agent-host Copilot runtime (`@github/copilot*`, `getCopilot*`/`ensureCopilot*`
-  in `gulpfile.reh.ts`) is a different artifact and is left intact.
-- **Niche language grammars, extra themes, and legacy task-runner extensions are
-  pruned.** See `fusionDroppedExtensions` in `build/lib/extensions.ts` (spread
-  into `excludedExtensions`, re-used by the reh-web ship-list filter). Common
-  languages (python/go/rust/java/cpp/csharp/php/…) stay out-of-box; anything
-  dropped is reinstallable from Open VSX. `theme-seti` (default file-icon theme),
-  `less`/`scss`, `yaml`, `prompt-basics`, and `github-authentication` are kept.
+- **All GitHub Copilot components (both built-in Chat extension AND server-side
+  `@github/copilot`, `@github/copilot-sdk`, `@vscode/copilot-api`) are excluded.**
+  FusionClaw injects its own BYOK/Gateway agent via `fusionide-bridge`. Removed from
+  `remote/package.json`, `build/gulpfile.reh.ts`, and `build/npm/dirs.ts`.
+- **Microsoft OAuth-bound auth extensions (`github-authentication`,
+  `microsoft-authentication`), niche language grammars, extra themes, and legacy
+  task-runner extensions are pruned.** See `fusionDroppedExtensions` in
+  `build/lib/extensions.ts`. Dropping `github-authentication` and
+  `microsoft-authentication` ensures Microsoft's official VS Code OAuth Client IDs,
+  `vscode.dev/redirect` URIs, and App Insights keys are never shipped. Common
+  languages stay out-of-box; open-source grammars/themes remain reinstallable from Open VSX.
 - **Microsoft telemetry SDKs (`@microsoft/1ds-*`) and the sandbox SDK
-  (`@microsoft/mxc-sdk`) are removed from `remote/package.json`** (kept in the
-  root `package.json` for compile-time types). They are reached only by
-  telemetry-off / gated code paths, so the pack no longer carries them.
+  (`@microsoft/mxc-sdk`) are removed from `remote/package.json`** and filtered out
+  of `build/gulpfile.reh.ts`.
+- **Windows PE version metadata (`patchWin32DependenciesTask`)** stamps `FusionClaw`
+  company/copyright metadata instead of `Microsoft Corporation`.
 - **The reh-web `serverTask` runs the core compile and the extension compile in
   parallel** (`build/gulpfile.reh.ts`), then bundles/minifies after the barrier
   (bundling inlines the builtin-extensions manifest from `.build/extensions`, so
