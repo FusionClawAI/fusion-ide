@@ -197,7 +197,32 @@ function httpsHost(value) {
 	}
 }
 
+// --- Start FusionIDE ---
+// Workbench URL fields select generic browser/Node clients with no mandatory ML-KEM
+// policy. FusionClaw service traffic belongs in the bridge and its host transport.
+// The two public links in IDENTITY are navigation and a trust entry only.
+function checkFusionClawUrl(value, keyPath, found) {
+	if (keyPath === 'documentationUrl' && value === IDENTITY.documentationUrl) {
+		return;
+	}
+	if (/^linkProtectionTrustedDomains\[\d+\]$/.test(keyPath) && value === 'https://fusionclaw.ai') {
+		return;
+	}
+	const url = URL.parse(value) ?? URL.parse(value, 'https://example.invalid/');
+	const host = url?.hostname.toLowerCase().replace(/\.+$/, '');
+	if (host === 'fusionclaw.ai' || host?.endsWith('.fusionclaw.ai')) {
+		found.push(`FusionClaw service URL at ${keyPath} requires a transport enforcing TLS 1.3 and ML-KEM`);
+	}
+}
+// --- End FusionIDE ---
+
 function collectForbiddenKeys(node, prefix, found) {
+	// --- Start FusionIDE ---
+	if (typeof node === 'string') {
+		checkFusionClawUrl(node, prefix, found);
+		return;
+	}
+	// --- End FusionIDE ---
 	if (Array.isArray(node)) {
 		for (let i = 0; i < node.length; i++) {
 			collectForbiddenKeys(node[i], `${prefix}[${i}]`, found);

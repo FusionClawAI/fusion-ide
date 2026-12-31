@@ -94,6 +94,27 @@ suite('FusionIDE apply-product-overlay', () => {
 		assert.ok(violations(withCdnHost).some(v => v.includes('vscode-cdn.net')));
 	});
 
+	// --- Start FusionIDE ---
+	test('keeps first-party service endpoints out of generic workbench clients', () => {
+		const base = readCommittedProduct();
+		assert.strictEqual(base.documentationUrl, 'https://fusionclaw.ai/docs');
+		assert.ok((base.linkProtectionTrustedDomains as string[]).includes('https://fusionclaw.ai'));
+		for (const endpoint of [
+			'https://API.FusionClaw.ai./v1',
+			'wss://relay-ws.fusionclaw.ai',
+			'//cloud.fusionclaw.ai/service',
+			'http://fusionclaw.ai',
+			'https://fusionclaw.ai/docs',
+		]) {
+			const product = applyOverlay({ ...base, additionalServices: [{ endpoint }] });
+			assert.ok(violations(product).some(issue => issue.includes('additionalServices[0].endpoint') && issue.includes('ML-KEM')));
+		}
+		assert.ok(violations({ ...base, documentationUrl: 'https://fusionclaw.ai/api' }).length);
+		assert.ok(violations({ ...base, linkProtectionTrustedDomains: ['https://api.fusionclaw.ai'] }).length);
+		assert.deepStrictEqual(violations({ ...base, other: 'https://example.invalid/fusionclaw.ai' }), []);
+	});
+	// --- End FusionIDE ---
+
 	test('rejects non-Open-VSX gallery URLs, insecure schemes, and extra gallery hosts', () => {
 		const base = readCommittedProduct();
 
