@@ -21,6 +21,7 @@ import { copyCodiconsTask } from './lib/compilation.ts';
 import { useEsbuildTranspile } from './buildConfig.ts';
 import { spawnTsgo } from './lib/tsgo.ts';
 import { runEsbuildBundle } from './lib/esbuild.ts';
+import { belongsInWebRuntime } from './fusionide/runtimeContents.ts';
 // --- End FusionIDE ---
 import vfs from 'vinyl-fs';
 import packageJson from '../package.json' with { type: 'json' };
@@ -525,6 +526,12 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 		let result = all
 			.pipe(util.skipDirectories())
 			.pipe(util.fixWin32DirectoryPermissions());
+
+		// --- Start FusionIDE ---
+		if (type === 'reh-web') {
+			result = result.pipe(filter(file => belongsInWebRuntime(file.relative)));
+		}
+		// --- End FusionIDE ---
 
 		if (platform === 'win32') {
 			result = es.merge(result,

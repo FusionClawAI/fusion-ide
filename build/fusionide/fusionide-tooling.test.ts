@@ -9,9 +9,21 @@ import fs from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
 import { suite, test } from 'node:test';
+import { belongsInWebRuntime } from './runtimeContents.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const require = createRequire(import.meta.url);
+
+test('the web runtime leaves out upstream agent and telemetry dependencies', () => {
+	for (const name of ['@github/copilot', '@github/copilot-sdk', '@github/copilot-win32-x64', '@vscode/copilot-api', '@microsoft/1ds-core-js', '@microsoft/1ds-post-js', '@microsoft/mxc-sdk']) {
+		const entry = `node_modules/${name}/package.json`;
+		assert.equal(belongsInWebRuntime(entry), false, name);
+		assert.equal(belongsInWebRuntime(`extensions/nested/${entry}`.replaceAll('/', '\\')), false, name);
+	}
+	for (const entry of ['out/server-main.js', 'extensions/fusionide-bridge/package.json', 'node_modules/@vscode/ripgrep/bin/rg', 'node_modules/@github/other/index.js']) {
+		assert.equal(belongsInWebRuntime(entry), true, entry);
+	}
+});
 
 const fusionClawHeader = [
 	'/*---------------------------------------------------------------------------------------------',

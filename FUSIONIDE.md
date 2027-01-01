@@ -78,10 +78,13 @@ survive an upstream rebase:
   `microsoft-authentication` ensures Microsoft's official VS Code OAuth Client IDs,
   `vscode.dev/redirect` URIs, and App Insights keys are never shipped. Common
   languages stay out-of-box; open-source grammars/themes remain reinstallable from Open VSX.
-- **The remote server packages the agent host's dynamic imports.**
+- **Only the separate remote agent host needs its dynamic imports.**
   Keep `@microsoft/1ds-core-js`, `@microsoft/1ds-post-js` and
   `@microsoft/mxc-sdk` in `remote/package.json`. The pack filters sandbox
-  binaries by target architecture. Telemetry remains disabled under the
+  binaries by target architecture. The desktop's REH-web archive excludes
+  the upstream host's Copilot, sandbox and telemetry packages after assembly,
+  including platform prebuilds. It uses the FusionClaw bridge.
+  Telemetry remains disabled under the
   product policy below. Run `node --test build/lib/test/agentHostDependencies.test.ts`
   after changing the server dependencies.
 - **Windows PE version metadata (`patchWin32DependenciesTask`)** stamps `FusionClaw`
