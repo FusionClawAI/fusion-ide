@@ -1,22 +1,30 @@
 # FusionIDE automation
 
-`main` is development. Runtime packs have three AWS release pipelines:
+`main` is development. Automatic AWS CodePipeline triggers on `win-release`,
+`linux-release`, and `mac-release` are disabled in
+`FusionClawAI/fusionclaw/cloud/fusionclaw-fusionide-pipeline` (`Triggers`
+removed, `DetectChanges: false`, `RestartExecutionOnUpdate: false`, and
+`Build`/`Publish` stages held closed via `DisableInboundStageTransitions`) so
+pushes and template deployments incur zero AWS CI cost.
 
-| Branch | Pipeline | Native host |
-| --- | --- | --- |
-| `win-release` | `fusionide-win-prod` | Windows CodeBuild |
-| `linux-release` | `fusionide-linux-prod` | Linux CodeBuild |
-| `mac-release` | `fusionide-mac-prod` | GitHub macOS, dispatched by CodeBuild |
+## Local PC validation and server builds
 
-Infrastructure and pack tooling live in
-`FusionClawAI/fusionclaw/cloud/fusionclaw-fusionide-pipeline`, sourced from
-`main`. Only the fork's matching release branch triggers each pipeline.
-Assembly, signing and publication run in CodeBuild for every platform.
+| Workload | Local / manual entrypoint |
+| --- | --- |
+| PR / `main` validation | `node cloud/fusionclaw-ci/scripts/local-ci.mjs fusion-ide <checkout> <sha>` (from FusionClaw desktop repo) |
+| `linux-x64` reh-web server | `fcrun -- node scripts/ci/local-build-server.mjs --target linux-x64 [--ref <sha>] [--out <dir>]` |
+| `windows-x64` reh-web server | `fcrun -- node scripts/ci/local-build-server.mjs --target windows-x64 [--ref <sha>] [--out <dir>]` |
+| `darwin-arm64` reh-web server | Manual `workflow_dispatch` on `.github/workflows/macos-fusionide-pack.yml` |
+| Pack assemble / sign / publish / check | `npm run fusionide:pack:build` / `sign` / `publish` / `check` (from FusionClaw desktop repo) |
 
-PR/main validation runs through the native CodeBuild webhook project
-`fusionclaw-ci-fusion-ide-prod`, using `ci/buildspec-validation.yml`. It has no
-signing or publishing credentials. Supported checks cover client/API/Monaco
-types, build tooling and Node/browser unit tests.
+Pass `--plan` to `scripts/ci/local-build-server.mjs` to inspect the exact
+commit, container/host environment, and commands without running a build.
+Server builders never hold signing keys or publish permissions; assembly,
+Ed25519 signing, and publication stay strictly separated in FusionClaw's
+pack tooling.
+
+The isolated `cloud/fusionide-trial-pipeline/serverless-trial.yml` CodeBuild
+projects have no webhooks or automatic triggers and remain manual-only.
 
 The old `release-fusionide-pack.yml` duplicated the AWS pipeline and failed
 checking out private tooling. It and the inherited upstream Actions workflows
