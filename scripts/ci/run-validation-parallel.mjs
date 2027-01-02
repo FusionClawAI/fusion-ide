@@ -1,5 +1,5 @@
 /**
- * Parallel validation orchestrator for fusion-ide CI (ci/buildspec-validation.yml).
+ * Parallel validation orchestrator for fusion-ide CI (npm run ci:local).
  *
  * Runs every validation gate with zero skipped checks:
  *   Wave 1 (concurrent from T=0):

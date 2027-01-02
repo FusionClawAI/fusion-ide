@@ -1,7 +1,0 @@
-{
-  "name": "fusionclaw-ide-trial-pipeline",
-  "private": true,
-  "devDependencies": {
-    "serverless": "3.40.0"
-  }
-}

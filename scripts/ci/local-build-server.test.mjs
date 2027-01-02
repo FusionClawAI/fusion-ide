@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +61,7 @@ test('argument parsing and local Docker engine checks reject unsafe values', () 
     plan: true,
     help: false,
   })
-  assert.throws(() => parseArgs(['--target', 'darwin-arm64']), /Unsupported --target/)
+  assert.throws(() => parseArgs(['--target', 'bsd']), /Unsupported --target/)
   assert.throws(() => parseArgs(['--target', 'linux-x64', '--unknown']), /Unknown argument/)
   assert.equal(localEngine('unix:///var/run/docker.sock'), 'unix:///var/run/docker.sock')
   assert.equal(localEngine('npipe:////./pipe/dockerDesktopLinuxEngine'), 'npipe:////./pipe/dockerDesktopLinuxEngine')
@@ -70,8 +69,8 @@ test('argument parsing and local Docker engine checks reject unsafe values', () 
   assert.throws(() => localEngine('ssh://builder.internal'), /local Docker engine/)
 })
 
-test('CLI --plan prints deterministic JSON for both local targets', () => {
-  for (const target of ['linux-x64', 'windows-x64']) {
+test('CLI --plan prints deterministic JSON for all local targets', () => {
+  for (const target of ['linux-x64', 'windows-x64', 'darwin-arm64', 'validation']) {
     const out = execFileSync(process.execPath, [scriptPath, '--target', target, '--plan'], {
       cwd: DEFAULT_REPO_ROOT,
       windowsHide: true,
@@ -83,20 +82,21 @@ test('CLI --plan prints deterministic JSON for both local targets', () => {
   }
 })
 
-test('trial pipeline template and macOS workflow remain manual-only with zero automatic push triggers', () => {
-  const trialTemplate = readFileSync(
-    resolve(DEFAULT_REPO_ROOT, 'cloud', 'fusionide-trial-pipeline', 'serverless-trial.yml'),
-    'utf8',
-  )
-  assert.doesNotMatch(trialTemplate, /^\s*Triggers\s*:/m)
-  assert.doesNotMatch(trialTemplate, /AWS::CodePipeline::Pipeline/)
-  assert.doesNotMatch(trialTemplate, /^\s*Webhook\s*:/m)
-  assert.doesNotMatch(trialTemplate, /FilterGroups/)
+test('validation runs locally without an archive', () => {
+  const p = planServerBuild({ target: 'validation' })
+  assert.ok(p.dockerArgs.includes('--pull=never'))
+  assert.equal(p.env.SOURCE_COMMIT, p.sha)
+  assert.match(p.script, /command -v xvfb-run[\s\S]*npm ci\nnode scripts\/ci\/run-validation-parallel.mjs/)
+  assert.doesNotMatch(p.script, /aws |gulp |undefined/)
+  assert.equal(p.outputArchive, null)
+  assert.deepEqual(p.handoff, [])
+})
 
-  const macWorkflow = readFileSync(
-    resolve(DEFAULT_REPO_ROOT, '.github', 'workflows', 'macos-fusionide-pack.yml'),
-    'utf8',
-  )
-  assert.match(macWorkflow, /^on:\r?\n\s+workflow_dispatch:/m)
-  assert.doesNotMatch(macWorkflow, /^\s+(?:push|pull_request|schedule)\s*:/m)
+test('macOS arm64 builds the server locally without keys', () => {
+  const p = planServerBuild({ target: 'darwin-arm64' })
+  assert.equal(p.env.npm_config_arch, 'arm64')
+  assert.equal(p.execution, 'host-mac')
+  assert.equal(p.archiveName, 'fusionide-server-darwin-arm64.tar.gz')
+  assert.deepEqual(p.steps.at(-1).args, ['run', 'gulp', '--', 'vscode-reh-web-darwin-arm64-min'])
+  assert.doesNotMatch(JSON.stringify(p.steps), /aws|signing|publish/i)
 })

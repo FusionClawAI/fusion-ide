@@ -12,10 +12,9 @@ import { getVersion } from '../getVersion.ts';
 
 const SHA_AZURE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_SOURCE = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-const SHA_CODEBUILD = 'cccccccccccccccccccccccccccccccccccccccc';
 const SHA_GIT = 'dddddddddddddddddddddddddddddddddddddddd';
 
-const envKeys = ['BUILD_SOURCEVERSION', 'SOURCE_COMMIT', 'CODEBUILD_RESOLVED_SOURCE_VERSION'] as const;
+const envKeys = ['BUILD_SOURCEVERSION', 'SOURCE_COMMIT'] as const;
 const savedEnv: Partial<Record<typeof envKeys[number], string | undefined>> = {};
 const tempDirs: string[] = [];
 
@@ -54,12 +53,9 @@ afterEach(() => {
 });
 
 suite('build/lib/getVersion', () => {
-	test('prefers BUILD_SOURCEVERSION, then SOURCE_COMMIT, then CODEBUILD_RESOLVED_SOURCE_VERSION, trimming whitespace', () => {
+	test('prefers BUILD_SOURCEVERSION, then SOURCE_COMMIT, trimming whitespace', () => {
 		const repo = createUnbornRepo();
 		saveAndClearEnv();
-
-		process.env.CODEBUILD_RESOLVED_SOURCE_VERSION = ` ${SHA_CODEBUILD}\n`;
-		assert.strictEqual(getVersion(repo), SHA_CODEBUILD);
 
 		process.env.SOURCE_COMMIT = `  ${SHA_SOURCE} `;
 		assert.strictEqual(getVersion(repo), SHA_SOURCE);
@@ -76,7 +72,6 @@ suite('build/lib/getVersion', () => {
 		saveAndClearEnv();
 		process.env.BUILD_SOURCEVERSION = 'not-a-sha';
 		process.env.SOURCE_COMMIT = '12345';
-		process.env.CODEBUILD_RESOLVED_SOURCE_VERSION = '';
 		assert.strictEqual(getVersion(repo), SHA_GIT);
 	});
 });

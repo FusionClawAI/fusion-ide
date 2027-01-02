@@ -1,4 +1,4 @@
-// Local PC reh-web server builder for FusionIDE (linux-x64 via pinned Docker, windows-x64 native).
+// Local PC reh-web server builder for FusionIDE (linux-x64 via pinned Docker, Windows x64 and macOS arm64 native).
 // Produces an unsigned server tarball only. Assembly, Ed25519 signing, and publication stay in
 // FusionClaw's pack tooling (npm run fusionide:pack:build / sign / publish / check).
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_REPO_ROOT = resolve(here, '..', '..')
 
-// Pinned full-linux-x64 builder image loaded on the local PC (matches fusionclaw/cloud/fusionclaw-ci/template.mjs).
+// Pinned full-linux-x64 builder image loaded on the local PC.
 export const FULL_LINUX_IMAGE =
   '494378025116.dkr.ecr.us-east-1.amazonaws.com/fusionclaw-ci-builders@sha256:86bd032d6a0194823cf1bb717173072c66c53030786e85f40eac4d7302720d06'
 
@@ -24,6 +24,15 @@ export const WINDOWS_RIPGREP_URL =
 const SHA_PATTERN = /^[0-9a-f]{40}$/
 
 export const TARGETS = Object.freeze({
+  validation: Object.freeze({ target: 'validation', execution: 'docker', image: FULL_LINUX_IMAGE }),
+  'darwin-arm64': Object.freeze({
+    target: 'darwin-arm64',
+    gulpTask: 'vscode-reh-web-darwin-arm64-min',
+    treeDir: 'vscode-reh-web-darwin-arm64',
+    archiveName: 'fusionide-server-darwin-arm64.tar.gz',
+    execution: 'host-mac',
+    image: null,
+  }),
   'linux-x64': Object.freeze({
     target: 'linux-x64',
     gulpTask: 'vscode-reh-web-linux-x64-min',
@@ -68,7 +77,7 @@ export function parseArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`)
     }
   }
-  if (!parsed.help && !(parsed.target in TARGETS)) {
+  if (!parsed.help && !Object.hasOwn(TARGETS, parsed.target)) {
     throw new Error(`Unsupported --target "${parsed.target}". Expected one of: ${Object.keys(TARGETS).join(', ')}`)
   }
   return parsed
@@ -108,24 +117,30 @@ export function buildLinuxScript(spec, requiredNodeVersion) {
     'RG_TAR=/tmp/vscode-ripgrep-cache-1.17.1/ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz',
     `curl --fail --location --retry 3 ${JSON.stringify(LINUX_RIPGREP_URL)} --output "$RG_TAR"`,
     `echo ${JSON.stringify(`${LINUX_RIPGREP_SHA256}  /tmp/vscode-ripgrep-cache-1.17.1/ripgrep-v15.0.1-x86_64-unknown-linux-musl.tar.gz`)} | sha256sum --check -`,
-    'npm ci --prefix build',
-    'node build/npm/preinstall.ts',
-    'npm ci',
-    'node build/fusionide/apply-product-overlay.mjs',
-    'node build/fusionide/apply-product-overlay.mjs --check',
-    `npm run gulp -- ${spec.gulpTask}`,
-    `test -f "../${spec.treeDir}/out/server-main.js"`,
-    'if command -v pigz >/dev/null 2>&1; then',
-    `  tar -I "pigz -1" -cf "/output/${spec.archiveName}" -C .. "${spec.treeDir}"`,
-    'else',
-    `  tar -czf "/output/${spec.archiveName}" -C .. "${spec.treeDir}"`,
-    'fi',
-    `ls -lh "/output/${spec.archiveName}"`,
+    ...(spec.target === 'validation' ? [
+      'command -v xvfb-run',
+      'npm ci',
+      'node scripts/ci/run-validation-parallel.mjs',
+    ] : [
+      'npm ci --prefix build',
+      'node build/npm/preinstall.ts',
+      'npm ci',
+      'node build/fusionide/apply-product-overlay.mjs',
+      'node build/fusionide/apply-product-overlay.mjs --check',
+      `npm run gulp -- ${spec.gulpTask}`,
+      `test -f "../${spec.treeDir}/out/server-main.js"`,
+      'if command -v pigz >/dev/null 2>&1; then',
+      `  tar -I "pigz -1" -cf "/output/${spec.archiveName}" -C .. "${spec.treeDir}"`,
+      'else',
+      `  tar -czf "/output/${spec.archiveName}" -C .. "${spec.treeDir}"`,
+      'fi',
+      `ls -lh "/output/${spec.archiveName}"`,
+    ]),
     '',
   ].join('\n')
 }
 
-export function buildWindowsSteps(spec) {
+export function buildNativeSteps(spec) {
   return [
     { label: 'git init', cmd: 'git', args: ['init', '-q', '.'] },
     { label: 'npm ci (build)', cmd: 'npm', args: ['ci', '--prefix', 'build'] },
@@ -139,11 +154,11 @@ export function buildWindowsSteps(spec) {
 
 export function planServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref = 'HEAD', outDir = '' }) {
   const spec = TARGETS[target]
-  if (!spec) {
+  if (!Object.hasOwn(TARGETS, target)) {
     throw new Error(`Unsupported target "${target}". Expected one of: ${Object.keys(TARGETS).join(', ')}`)
   }
   const root = resolve(repoRoot)
-  const sha = readGit(root, ['rev-parse', `${ref}^{commit}`])
+  const sha = readGit(root, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])
   if (!SHA_PATTERN.test(sha)) throw new Error(`Unable to resolve commit SHA for ref "${ref}"`)
   const tree = readGit(root, ['rev-parse', `${sha}^{tree}`])
   const requiredNodeVersion = readGit(root, ['show', `${sha}:.nvmrc`]).trim()
@@ -155,7 +170,7 @@ export function planServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref = 'H
   if (spec.execution === 'docker' && outputDir.includes(',')) {
     throw new Error('Output directory path must not contain commas for Docker bind mounts')
   }
-  const outputArchive = join(outputDir, spec.archiveName)
+  const outputArchive = spec.archiveName ? join(outputDir, spec.archiveName) : null
 
   const env = {
     CI: '1',
@@ -164,11 +179,12 @@ export function planServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref = 'H
     ELECTRON_SKIP_BINARY_DOWNLOAD: '1',
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
     ONNXRUNTIME_NODE_INSTALL: 'skip',
-    npm_config_arch: 'x64',
+    SOURCE_COMMIT: sha,
+    npm_config_arch: target === 'darwin-arm64' ? 'arm64' : 'x64',
     NODE_OPTIONS: '--max-old-space-size=12288',
     FUSIONIDE_TARGET: spec.target,
-    FUSIONIDE_GULP_TASK: spec.gulpTask,
-    FUSIONIDE_TREE_DIR: spec.treeDir,
+    FUSIONIDE_GULP_TASK: spec.gulpTask || '',
+    FUSIONIDE_TREE_DIR: spec.treeDir || '',
     ...(spec.execution === 'docker' ? { npm_config_cache: '/tmp/npm-cache' } : {}),
   }
 
@@ -214,9 +230,9 @@ export function planServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref = 'H
     env,
     dockerArgs,
     script: spec.execution === 'docker' ? buildLinuxScript(spec, requiredNodeVersion) : null,
-    steps: spec.execution === 'host-windows' ? buildWindowsSteps(spec) : null,
+    steps: spec.execution === 'docker' ? null : buildNativeSteps(spec),
     signing: 'none (assembly, Ed25519 signing, and publication stay in fusionclaw pack tooling)',
-    handoff: [
+    handoff: !outputArchive ? [] : [
       `npm run fusionide:pack:build -- --target ${spec.target} --server-tarball "${outputArchive}"`,
       'npm run fusionide:pack:sign',
       'npm run fusionide:pack:check',
@@ -278,7 +294,7 @@ function findLocalSignToolDir() {
 
 function runChecked(cmd, args, options) {
   const useShell = process.platform === 'win32' && cmd === 'npm'
-  const result = spawnSync(useShell ? 'npm.cmd' : cmd, args, {
+  const result = spawnSync(useShell ? 'cmd.exe' : cmd, useShell ? ['/d', '/c', 'npm.cmd', ...args] : args, {
     stdio: 'inherit',
     windowsHide: true,
     ...options,
@@ -317,43 +333,51 @@ export function runLocalServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref 
     } finally {
       rmSync(tempDir, { recursive: true, force: true, maxRetries: 3 })
     }
-    if (!existsSync(buildPlan.outputArchive)) {
+    if (buildPlan.outputArchive && !existsSync(buildPlan.outputArchive)) {
       throw new Error(`Expected archive was not produced: ${buildPlan.outputArchive}`)
     }
     return buildPlan
   }
 
-  if (process.platform !== 'win32') {
-    throw new Error('windows-x64 server builds require a native Windows host')
+  const mac = buildPlan.execution === 'host-mac'
+  if (mac ? process.platform !== 'darwin' || process.arch !== 'arm64' : process.platform !== 'win32' || process.arch !== 'x64') {
+    throw new Error('Native host required for ' + target)
+  }
+  if (mac) {
+    if (readGit(root, ['rev-parse', '--is-shallow-repository']) !== 'false') throw new Error('Full history required')
+    readGit(root, ['merge-base', '--is-ancestor', buildPlan.sha, 'refs/remotes/origin/mac-release'])
   }
   if (process.version !== `v${buildPlan.requiredNodeVersion}`) {
     throw new Error(`Expected Node v${buildPlan.requiredNodeVersion} (from .nvmrc), running ${process.version}`)
   }
-  const signToolDir = findLocalSignToolDir()
-  if (!signToolDir) {
+  const tar = mac ? 'tar' : 'tar.exe'
+  const signToolDir = mac ? null : findLocalSignToolDir()
+  if (!mac && !signToolDir) {
     throw new Error('Windows SDK signtool.exe not found locally (install Windows 10/11 SDK; local builder does not run choco)')
   }
 
-  const tempRoot = mkdtempSync(join(tmpdir(), 'fusionide-local-win-'))
+  const tempRoot = mkdtempSync(join(tmpdir(), 'fusionide-local-native-'))
   const sourceDir = join(tempRoot, 'fusion-ide')
   const sourceTar = join(tempRoot, 'source.tar')
   try {
     mkdirSync(sourceDir, { recursive: true })
     readGit(root, ['archive', `--output=${sourceTar}`, '--format=tar', buildPlan.sha])
-    runChecked('tar.exe', ['-xf', sourceTar, '-C', sourceDir], { cwd: tempRoot })
+    runChecked(tar, ['-xf', sourceTar, '-C', sourceDir], { cwd: tempRoot })
     rmSync(sourceTar, { force: true })
 
-    const rgDir = join(tmpdir(), 'vscode-ripgrep-cache-1.17.1')
-    mkdirSync(rgDir, { recursive: true })
-    const rgZip = join(rgDir, 'ripgrep-v15.0.1-x86_64-pc-windows-msvc.zip')
-    if (!existsSync(rgZip)) {
-      runChecked('curl.exe', ['--fail', '--location', '--retry', '3', WINDOWS_RIPGREP_URL, '--output', rgZip], { cwd: tempRoot })
+    if (!mac) {
+      const rgDir = join(tmpdir(), 'vscode-ripgrep-cache-1.17.1')
+      mkdirSync(rgDir, { recursive: true })
+      const rgZip = join(rgDir, 'ripgrep-v15.0.1-x86_64-pc-windows-msvc.zip')
+      if (!existsSync(rgZip)) {
+        runChecked('curl.exe', ['--fail', '--location', '--retry', '3', WINDOWS_RIPGREP_URL, '--output', rgZip], { cwd: tempRoot })
+      }
     }
 
     const childEnv = {
-      ...process.env,
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USERPROFILE|TEMP|TMP|TMPDIR|APPDATA|LOCALAPPDATA|SystemRoot|ProgramFiles.*|ComSpec|PATHEXT|LANG)$/i.test(key))),
       ...buildPlan.env,
-      PATH: `${signToolDir};${process.env.PATH || ''}`,
+      PATH: mac ? process.env.PATH : `${signToolDir};${process.env.PATH || ''}`,
     }
     for (const step of buildPlan.steps) {
       runChecked(step.cmd, step.args, { cwd: sourceDir, env: childEnv })
@@ -363,7 +387,7 @@ export function runLocalServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref 
     if (!existsSync(serverEntry)) {
       throw new Error(`reh-web server entry not produced at ${serverEntry}`)
     }
-    runChecked('tar.exe', ['-czf', buildPlan.outputArchive, '-C', tempRoot, buildPlan.treeDir], { cwd: tempRoot })
+    runChecked(tar, ['-czf', buildPlan.outputArchive, '-C', tempRoot, buildPlan.treeDir], { cwd: tempRoot })
   } finally {
     rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 })
   }
@@ -376,9 +400,9 @@ export function runLocalServerBuild({ repoRoot = DEFAULT_REPO_ROOT, target, ref 
 
 function usage() {
   return [
-    'Usage: node scripts/ci/local-build-server.mjs --target <linux-x64|windows-x64> [--ref <git-ref>] [--out <dir>] [--plan]',
+    'Usage: node scripts/ci/local-build-server.mjs --target <validation|linux-x64|windows-x64|darwin-arm64> [--ref <git-ref>] [--out <dir>] [--plan]',
     '',
-    'Builds an unsigned FusionIDE reh-web server tarball on this PC without AWS CodeBuild or signing keys.',
+    'Validates or builds an unsigned FusionIDE reh-web server tarball locally.',
   ].join('\n')
 }
 

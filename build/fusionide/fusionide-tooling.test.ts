@@ -145,15 +145,15 @@ suite('FusionIDE tooling and hygiene invariants', () => {
 		assert.ok(vscodeTestConfig.includes("fs.existsSync(path.join(__dirname, 'extensions', 'copilot', 'node_modules'))"));
 	});
 
-	test('tsgo waits for close event and macos-fusionide-pack.yml skips unused binary downloads', () => {
+	test('tsgo waits for close event and the local server builder skips unused binary downloads', () => {
 		const tsgoCode = stripLineComments(readRepoFile('build/lib/tsgo.ts'));
 		assert.ok(tsgoCode.includes("child.on('close',"));
 		assert.ok(!tsgoCode.includes("child.on('exit',"));
 
-		const workflow = readRepoFile('.github/workflows/macos-fusionide-pack.yml');
+		const workflow = readRepoFile('scripts/ci/local-build-server.mjs');
 		assert.ok(workflow.includes("ELECTRON_SKIP_BINARY_DOWNLOAD: '1'"));
 		assert.ok(workflow.includes("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'"));
-		assert.ok(workflow.includes('ONNXRUNTIME_NODE_INSTALL: skip'));
+		assert.ok(workflow.includes("ONNXRUNTIME_NODE_INSTALL: 'skip'"));
 	});
 
 	test('all modified build and script modules pass Node 24 syntax check', () => {

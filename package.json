@@ -10,6 +10,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "ci:local": "node scripts/ci/local-build-server.mjs --target validation",
     "test": "node -e \"console.error('Run a test script from the scripts folder, for example: ./scripts/test.sh --run <file>.'); process.exit(1)\"",
     "test-browser": "npx playwright install && node test/unit/browser/index.js",
     "test-browser-no-install": "node test/unit/browser/index.js",
